@@ -4,6 +4,14 @@ import { createWarrior } from './character.js';
 import { createAnimator } from './animation.js';
 import { createCamera } from './camera.js';
 
+// Keep the aura from washing out outfit colours, and give Lucian a smooth radiance.
+function tune(name, root) {
+  root.traverse((o) => {
+    if (o.isPointLight) o.position.set(0, 1.5, -1.2);
+    if (name === 'lucian' && o.isInstancedMesh && o.geometry.type === 'BoxGeometry') o.visible = false;
+  });
+}
+
 function start() {
   const canvas = document.getElementById('view');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -15,6 +23,9 @@ function start() {
 
   const scene = new THREE.Scene();
   const updateArena = createArena(scene);
+  const key = new THREE.DirectionalLight(0xfff1e0, 1.1);
+  key.position.set(3, 4, 8);
+  scene.add(key);
   const anchor = new THREE.Group();
   scene.add(anchor);
   const cast = {};
@@ -32,7 +43,11 @@ function start() {
   const picks = document.querySelectorAll('[data-hero]');
   const choose = (name) => {
     if (warrior) warrior.root.visible = false;
-    if (!cast[name]) anchor.add((cast[name] = createWarrior(name)).root);
+    if (!cast[name]) {
+      cast[name] = createWarrior(name);
+      tune(name, cast[name].root);
+      anchor.add(cast[name].root);
+    }
     warrior = cast[name];
     warrior.root.visible = true;
     setDrawn(drawn);
