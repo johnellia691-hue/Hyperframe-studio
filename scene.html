@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scene builder | Hyperframe Studio</title>
+<link rel="stylesheet" href="css/dashboard.css">
+<style>
+body{height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 0}
+body>*{max-width:none;margin:0}
+header,.row{display:flex;gap:6px;align-items:center;padding:4px 8px}
+h1{font-size:16px;flex:1;margin:0}
+#view{flex:1 1 55%;min-height:0;width:100%;display:block;touch-action:none}
+#editor{flex:1 1 45%;min-height:0;overflow:auto;padding-bottom:calc(env(safe-area-inset-bottom) + 12px)}
+.row>*{flex:1;min-width:0}
+.row button{padding:8px 2px}
+select,#prompt{min-height:44px;width:100%;font:16px system-ui;background:#12141d;color:inherit;border:1px solid #50566e;border-radius:6px;padding:8px}
+#saved,#status{padding:4px 12px;font-size:13px}
+@media (orientation:landscape){body{display:grid;grid-template:auto 1fr/1.4fr 1fr}header{grid-column:1/3}#view,#editor{height:100%}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script>
+function showError(msg){var s=document.getElementById('status');if(s){s.hidden=false;s.textContent=msg+' Return to your stories or reload the page.';}}
+addEventListener('error',function(e){showError(e.message||'A file failed to load.');},true);
+</script>
+</head>
+<body>
+<header><a id="back" href="index.html">‹ Story</a><h1 id="title">Scene builder</h1><a id="cast" href="index.html">Characters</a></header>
+<canvas id="view" aria-label="3D scene"></canvas>
+<div id="editor">
+<p id="status" role="alert" hidden></p>
+<p id="saved" role="status"></p>
+<div class="row"><select id="scene" aria-label="Scene"></select><select id="world" aria-label="World type"></select></div>
+<div class="row" id="custom" hidden><input id="prompt" placeholder="Describe your world" aria-label="World description"></div>
+<div class="row"><button id="new">New scene</button><button id="rename">Rename</button><button id="copy">Duplicate</button><button id="delete" class="danger">Delete</button></div>
+<div class="row"><select id="person" aria-label="Add character"></select><select id="asset" aria-label="Add object"></select></div>
+<div class="row"><select id="item" aria-label="Selected item"></select></div>
+<div class="row"><button id="left">Turn ↺</button><button id="right">Turn ↻</button><button id="bigger">Bigger</button><button id="smaller">Smaller</button><button id="remove" class="danger">Remove</button></div>
+<div class="row"><select id="pose" aria-label="Pose"><option value="idle">Stand</option><option value="walk">Walk</option><option value="attack">Attack</option><option value="sit">Sit</option><option value="cheer">Cheer</option></select><select id="face" aria-label="Expression"><option value="default">Own face</option><option value="happy">Happy</option><option value="angry">Angry</option><option value="sad">Sad</option><option value="calm">Calm</option></select></div>
+<div class="row"><button id="wide">Wide</button><button id="medium">Medium</button><button id="close">Close</button><button id="keep">Save view</button><button id="reset">Reset</button></div>
+<p id="hint">Tap an item to select it, then drag it to move. Drag elsewhere to orbit; pinch to zoom.</p>
+</div>
+<script type="module" src="js/scene-studio.js"></script>
+</body>
+</html>

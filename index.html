@@ -20,6 +20,17 @@ document.getElementById('dialog').addEventListener('keydown', function (e) {
   e.preventDefault();
   e.target.form.requestSubmit(e.target.form.querySelector('[value=ok]'));
 });
+// Add a Scene builder link beside each new story's 3D studio link.
+new MutationObserver(function () {
+  var studio = document.querySelector('a[href^="story-studio.html"]');
+  if (!studio || document.getElementById('scenes-link')) return;
+  var link = document.createElement('a');
+  link.id = 'scenes-link';
+  link.className = 'primary';
+  link.textContent = 'Scene builder';
+  link.href = studio.getAttribute('href').replace('story-studio', 'scene');
+  studio.after(link);
+}).observe(document.getElementById('app'), { childList: true, subtree: true });
 </script>
 <script type="module" src="js/dashboard.js"></script>
 </body>
