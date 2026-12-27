@@ -13,6 +13,14 @@
 <main id="app"></main>
 <dialog id="dialog"></dialog>
 <noscript><p>Hyperframe Studio needs JavaScript.</p></noscript>
+<script>
+// The Enter key saves the form; without this it would press Cancel, the first button.
+document.getElementById('dialog').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT' || e.isComposing) return;
+  e.preventDefault();
+  e.target.form.requestSubmit(e.target.form.querySelector('[value=ok]'));
+});
+</script>
 <script type="module" src="js/dashboard.js"></script>
 </body>
 </html>
