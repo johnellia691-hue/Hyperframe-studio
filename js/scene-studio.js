@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { store, uid } from './store.js';
 import { createAvatar, cleanLook } from './avatar.js';
-import { WORLDS, makeWorld, makeAsset } from './worlds.js';
+import { WORLDS } from './worlds.js';
+import { makeWorld, makeAsset, release } from './details.js';
 
 const $ = (id) => document.getElementById(id);
 const projectId = new URLSearchParams(location.search).get('id');
@@ -67,20 +68,52 @@ async function start() {
       selected.node.position.z = THREE.MathUtils.clamp(hit.z, -18, 18);
     }
   });
-  const release = (e) => {
+  const up = (e) => {
     if (!down || !e.isPrimary) return;
-    if (down.drag && down.moved) persist();
+    if (down.drag && down.moved) { selected.auto = false; persist(); }
     else if (!down.moved) { aim(e); select(pick() || null); }
     down = null;
     controls.enabled = true;
   };
-  canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
 
-  const plain = (i) => ({ id: i.id, kind: i.kind, ref: i.ref, pose: i.pose, face: i.face, x: i.node.position.x, z: i.node.position.z, r: i.node.rotation.y, s: i.node.scale.x });
+  const type = () => project.settings.worldType;
+  const worldKey = () => (type() === 'custom' ? 'custom:' + (project.settings.worldPrompt || '').trim() : type());
+  const plain = (i) => ({ id: i.id, kind: i.kind, ref: i.ref, pose: i.pose, face: i.face, auto: i.auto, x: i.node.position.x, z: i.node.position.z, r: i.node.rotation.y, s: i.node.scale.x });
   const persist = () => commit((p) => {
     (p.settings.sceneData[sceneId] ||= {}).items = items.map(plain);
   }).catch((e) => { $('saved').textContent = 'Not saved: ' + e.message; });
+
+  // Each scene keeps a separate object layout per world. Characters carry across.
+  function arrange(data) {
+    const key = worldKey();
+    if (data.world === key) return;
+    const all = Array.isArray(data.items) ? data.items : [];
+    const chars = all.filter((i) => i.kind === 'char'), objects = all.filter((i) => i.kind === 'obj');
+    const starter = world.starter.map(([ref, x, z]) => ({ id: uid(), kind: 'obj', ref, x, z, auto: true }));
+    const fits = (i) => world.assets.includes(i.ref);
+    data.layouts ||= {};
+    let next;
+    if (data.world) {
+      data.layouts[data.world] = objects;
+      next = data.layouts[key];
+      if (!next) {
+        const own = objects.filter((i) => !i.auto && fits(i));
+        const bring = own.length && confirm(`Also bring ${own.length} object(s) you placed that fit this world?`);
+        next = [...starter, ...(bring ? own : [])];
+      }
+    } else if (!objects.length) next = starter;
+    else if (objects.every(fits)) next = objects;
+    else {
+      // A v0.4 scene with mixed worlds: set the old objects aside and keep only what fits.
+      data.layouts.previous = objects;
+      const kept = objects.filter(fits);
+      next = [...kept, ...starter.filter((s) => !kept.some((k) => k.ref === s.ref))];
+    }
+    data.items = [...next, ...chars];
+    data.world = key;
+  }
 
   function spawn(d) {
     const character = d.kind === 'char' && project.characters.find((c) => c.id === d.ref);
@@ -97,20 +130,21 @@ async function start() {
     node.rotation.y = num(d.r, 0);
     node.scale.setScalar(num(d.s, 1));
     scene.add(node);
-    const item = { id: d.id || uid(), kind: d.kind, ref: d.ref, pose: d.pose || 'idle', face: d.face || 'default', node, avatar };
+    const item = { id: d.id || uid(), kind: d.kind, ref: d.ref, pose: d.pose || 'idle', face: d.face || 'default', auto: d.auto === true, node, avatar };
     items.push(item);
     return item;
   }
   function despawn(i) {
     scene.remove(i.node);
-    i.avatar?.dispose();
+    if (i.avatar) i.avatar.dispose();
+    else release(i.node);
     items.splice(items.indexOf(i), 1);
   }
   const label = (i) => (i.kind === 'char' ? project.characters.find((c) => c.id === i.ref)?.name : i.ref);
 
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.05, 32), new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false }));
   marker.rotation.x = -Math.PI / 2;
-  marker.renderOrder = 10; // draw over the ground
+  marker.renderOrder = 10;
   scene.add(marker);
 
   function select(item) {
@@ -121,9 +155,8 @@ async function start() {
     $('face').value = item?.face || 'default';
   }
 
-  const type = () => project.settings.worldType;
   function setWorld() {
-    if (world) scene.remove(world.group);
+    if (world) { scene.remove(world.group); release(world.group); }
     world = makeWorld(type() || 'village', project.settings.worldPrompt);
     scene.add(world.group);
     scene.background = new THREE.Color(world.sky);
@@ -149,16 +182,18 @@ async function start() {
   };
 
   const sceneList = () => $('scene').replaceChildren(...project.scenes.map((s) => new Option(s.name, s.id, false, s.id === sceneId)));
-  function open(id) {
+  async function open(id) {
     [...items].forEach(despawn);
     sceneId = id;
-    const saved = project.settings.sceneData[id]?.items;
-    const list = Array.isArray(saved) ? saved : world.starter.map(([ref, x, z]) => ({ kind: 'obj', ref, x, z }));
-    list.forEach((d) => d && spawn(d));
+    const data = structuredClone(project.settings.sceneData[id] || {});
+    if (type()) {
+      arrange(data);
+      await commit((p) => { p.settings.sceneData[id] = data; });
+    }
+    (data.items || []).forEach((d) => d && spawn(d));
     sceneList();
     select(null);
     home();
-    if (!Array.isArray(saved) && type()) persist();
   }
   async function newScene(name, copy) {
     const id = uid();
@@ -167,9 +202,10 @@ async function start() {
       if (copy) p.settings.sceneData[id] = structuredClone(copy);
       p.settings.lastScene = id;
     });
-    open(id);
+    await open(id);
   }
   const add = (value) => {
+    if (!type()) return void ($('saved').textContent = 'Choose a world type first.');
     const [kind, ref] = value.split(/:(.*)/);
     const n = items.filter((i) => i.kind === 'char').length;
     const item = spawn({ kind, ref, x: kind === 'char' ? ((n % 5) - 2) * 1.6 : 0, z: kind === 'char' ? 1 : -3 });
@@ -178,7 +214,7 @@ async function start() {
   };
   for (const id of ['asset', 'person']) $(id).onchange = (e) => { if (e.target.value) add(e.target.value); e.target.value = ''; };
   $('item').onchange = (e) => select(items.find((i) => i.id === e.target.value) || null);
-  const act = (id, fn) => { $(id).onclick = () => { if (selected) { fn(selected.node); persist(); } }; };
+  const act = (id, fn) => { $(id).onclick = () => { if (selected) { fn(selected.node); selected.auto = false; persist(); } }; };
   act('left', (n) => { n.rotation.y += Math.PI / 12; });
   act('right', (n) => { n.rotation.y -= Math.PI / 12; });
   act('bigger', (n) => n.scale.setScalar(Math.min(3, n.scale.x * 1.1)));
@@ -194,7 +230,7 @@ async function start() {
   for (const name of Object.keys(VIEWS)) $(name).onclick = () => view(name);
   $('reset').onclick = home;
   $('keep').onclick = () => commit((p) => { (p.settings.sceneData[sceneId] ||= {}).cam = [...camera.position.toArray(), ...controls.target.toArray()]; });
-  $('scene').onchange = async (e) => { const id = e.target.value; await commit((p) => { p.settings.lastScene = id; }); open(id); };
+  $('scene').onchange = async (e) => { const id = e.target.value; await commit((p) => { p.settings.lastScene = id; }); await open(id); };
   $('new').onclick = () => newScene('Scene ' + (project.scenes.length + 1));
   $('copy').onclick = () => newScene(project.scenes.find((s) => s.id === sceneId).name + ' copy', project.settings.sceneData[sceneId]);
   $('rename').onclick = async () => {
@@ -207,7 +243,7 @@ async function start() {
     if (project.scenes.length < 2) return void ($('saved').textContent = 'A story needs at least one scene');
     if (!confirm('Delete this scene? Saved characters are kept.')) return;
     await commit((p) => { p.scenes = p.scenes.filter((s) => s.id !== sceneId); delete p.settings.sceneData[sceneId]; });
-    open(project.scenes[0].id);
+    await open(project.scenes[0].id);
   };
   const changeWorld = async () => {
     const value = $('world').value, text = $('prompt').value;
@@ -218,11 +254,9 @@ async function start() {
       $('saved').textContent = 'Describe your world, then tap Done on the keyboard.';
       return;
     }
-    const first = !type();
     await commit((p) => { Object.assign(p.settings, { worldType: value, worldPrompt: text }); });
     setWorld();
-    // A first choice gets the starter layout. Later changes keep what you placed.
-    if (first && !project.settings.sceneData[sceneId]?.items) open(sceneId);
+    await open(sceneId);
   };
   $('world').onchange = changeWorld;
   $('prompt').onchange = changeWorld;
@@ -236,7 +270,7 @@ async function start() {
 
   setWorld();
   if (!project.scenes.length) await newScene('Scene 1');
-  else open(project.scenes.some((s) => s.id === project.settings.lastScene) ? project.settings.lastScene : project.scenes[0].id);
+  else await open(project.scenes.some((s) => s.id === project.settings.lastScene) ? project.settings.lastScene : project.scenes[0].id);
   if (!type()) $('saved').textContent = 'Choose a world type to begin.';
 
   renderer.setAnimationLoop((now) => {
@@ -261,6 +295,8 @@ async function start() {
     if (selected) marker.position.set(selected.node.position.x, 0.08, selected.node.position.z);
     controls.update();
     renderer.render(scene, camera);
+    window.drawCalls = renderer.info.render.calls;
+    window.geometries = renderer.info.memory.geometries;
     window.appReady = true;
   });
 }
