@@ -1,0 +1,14 @@
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#12141d;color:#e8e2d2;font-family:'Avenir Next',system-ui,sans-serif;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+header,nav{position:fixed;left:0;right:0;display:flex;gap:8px;pointer-events:none}
+header{top:0;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left))}
+h1{font:600 18px Palatino,Georgia,serif;text-shadow:0 1px 6px #000}
+nav{bottom:0;justify-content:center;padding:10px 12px calc(env(safe-area-inset-bottom) + 14px)}
+button{pointer-events:auto;min-height:48px;padding:0 16px;font:600 15px inherit;font-family:inherit;color:#e8e2d2;background:rgba(27,29,41,.88);border:1px solid #555a70;border-radius:6px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+nav button{flex:1;max-width:160px}
+button[aria-pressed=true]{border-color:#c084fc;background:#3b2363}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:2px solid #c084fc;outline-offset:2px}
+#status{position:fixed;top:50%;left:24px;right:24px;text-align:center;line-height:1.5;background:#1b1d29;padding:16px;border-radius:6px}
+#status[hidden]{display:none}
