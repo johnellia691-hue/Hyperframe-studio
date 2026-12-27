@@ -1,5 +1,6 @@
 :root{color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
 body{background:#151722;color:#ece7da;font:16px/1.5 'Avenir Next',system-ui,sans-serif;padding:calc(env(safe-area-inset-top) + 16px) max(16px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 24px) max(16px,env(safe-area-inset-left));overflow-wrap:anywhere}
 body>*{max-width:900px;margin-inline:auto}
 h1,h2,h3{font-family:Palatino,Georgia,serif;line-height:1.25}
