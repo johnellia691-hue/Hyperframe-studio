@@ -6,6 +6,11 @@
 <meta name="theme-color" content="#12141d">
 <title>Hyperframe Studio</title>
 <link rel="stylesheet" href="css/style.css">
+<style>
+#cast{position:fixed;top:calc(env(safe-area-inset-top) + 68px);left:12px;right:12px;display:flex;justify-content:center;gap:8px;pointer-events:none}
+#cast button{flex:1;max-width:120px;min-height:44px}
+nav button{padding:0 6px}
+</style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
@@ -19,10 +24,16 @@ setTimeout(function(){if(!window.appReady)showError('The studio did not start. I
 <body>
 <canvas id="view" aria-label="3D arena viewport"></canvas>
 <header><h1>Hyperframe Studio</h1><button id="reset">Reset camera</button></header>
-<nav aria-label="Animation">
+<div id="cast" role="group" aria-label="Character">
+<button data-hero="kael" aria-pressed="true">Kael</button>
+<button data-hero="alex" aria-pressed="false">Alex</button>
+<button data-hero="lucian" aria-pressed="false">Lucian</button>
+</div>
+<nav aria-label="Actions">
 <button data-anim="idle" aria-pressed="true">Idle</button>
 <button data-anim="walk" aria-pressed="false">Walk</button>
-<button id="swing">Swing sword</button>
+<button id="draw">Draw</button>
+<button id="swing">Swing</button>
 </nav>
 <p id="status" role="status">Building the arena…</p>
 <noscript><p>Hyperframe Studio needs JavaScript.</p></noscript>

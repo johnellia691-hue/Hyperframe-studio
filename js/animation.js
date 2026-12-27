@@ -12,53 +12,54 @@ function swingPose(p) {
   return a.map((v, n) => lerp(v, b[n], u));
 }
 
-export function createAnimator(w) {
+export function createAnimator(anchor) {
   let target = 'idle', walk = 0, phase = 0, heading = 0, swingTime = -1;
 
   return {
     set(name) { target = name; },
     swing() { if (swingTime < 0) swingTime = 0; },
-    update(dt, t) {
+    update(dt, t, w) {
       walk = damp(walk, target === 'walk' ? 1 : 0, 6, dt);
       phase += dt * 4 * walk;
-      // Walk a circle of radius 2.5 so the warrior stays in the arena.
       const speed = 1.6 * walk;
       heading += (speed / 2.5) * dt;
-      w.root.position.x += Math.sin(heading) * speed * dt;
-      w.root.position.z += Math.cos(heading) * speed * dt;
-      w.root.rotation.y = heading;
+      anchor.position.x += Math.sin(heading) * speed * dt;
+      anchor.position.z += Math.cos(heading) * speed * dt;
+      anchor.rotation.y = heading;
 
       const breathe = Math.sin(t * 2);
       const s = Math.sin(phase) * walk;
       w.hips.position.y = 1.12 + breathe * 0.012 * (1 - walk) + Math.abs(Math.cos(phase)) * 0.07 * walk;
-      w.head.rotation.y = Math.sin(t * 0.7) * 0.18 * (1 - walk);
+      w.head.rotation.y = Math.sin(t * 0.7) * 0.15 * (1 - walk);
       w.legR.hip.rotation.x = s * 0.6;
       w.legL.hip.rotation.x = -s * 0.6;
       w.legR.knee.rotation.x = Math.max(0, -Math.cos(phase)) * 0.8 * walk;
       w.legL.knee.rotation.x = Math.max(0, Math.cos(phase)) * 0.8 * walk;
-      w.left.shoulder.rotation.set(s * 0.55, 0, 0.05 + breathe * 0.025);
-      w.left.elbow.rotation.x = -0.2 - 0.2 * walk;
+      if (w.cape) w.cape.rotation.x = 0.04 + walk * 0.4 + breathe * 0.02;
 
-      let arm = -0.15 - s * 0.25 + breathe * 0.03, elbow = -0.35, wrist = 0, twist = s * 0.08;
+      let k = null, blend = 0;
       if (swingTime >= 0) {
         swingTime += dt;
         const p = Math.min(swingTime / SWING, 1);
-        const k = swingPose(p);
-        const blend = smoothstep(p, 0, 0.12) * (1 - smoothstep(p, 0.75, 1));
-        arm = lerp(arm, k[1], blend);
-        elbow = lerp(elbow, k[2], blend);
-        wrist = lerp(wrist, k[3], blend);
-        twist = lerp(twist, k[4], blend);
+        k = swingPose(p);
+        blend = smoothstep(p, 0, 0.12) * (1 - smoothstep(p, 0.75, 1));
         if (p === 1) swingTime = -1;
       }
-      w.right.shoulder.rotation.set(arm, 0, -0.05);
-      w.right.elbow.rotation.x = elbow;
-      w.right.hand.rotation.x = wrist;
-      w.torso.rotation.y = twist;
-
-      const pulse = Math.sin(t * 5);
-      w.auras.forEach((a, i) => a.scale.set(1 + pulse * 0.08 * (i + 1), 1, 1 + pulse * 0.1));
-      w.glow.intensity = 4 + pulse;
+      const pose = (arm, side, swingStep, attacks) => {
+        let x = -0.08 + swingStep * 0.5, elbow = -0.25, wrist = 0;
+        if (k && attacks) {
+          x = lerp(x, k[1], blend);
+          elbow = lerp(elbow, k[2], blend);
+          wrist = lerp(wrist, k[3], blend);
+        }
+        arm.shoulder.rotation.set(x, 0, side * (0.07 + breathe * 0.02));
+        arm.elbow.rotation.x = elbow;
+        arm.hand.rotation.x = wrist;
+      };
+      pose(w.right, -1, -s, true);
+      pose(w.left, 1, s, w.dual);
+      w.torso.rotation.y = lerp(s * 0.08, k ? k[4] * (w.dual ? 0.5 : 1) : 0, blend);
+      w.effect(t);
     },
   };
 }
