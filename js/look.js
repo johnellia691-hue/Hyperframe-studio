@@ -8,9 +8,9 @@ let busy = false; // building the reflection map renders a scene of its own
 
 function setup(renderer, scene) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 0.8;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const rim = new THREE.DirectionalLight(0xbcd4ff, 2.2); // edge light from behind the subject
+  const rim = new THREE.DirectionalLight(0xbcd4ff, 1.6); // edge light from behind the subject
   scene.add(rim);
   // Built between frames, never during one.
   setTimeout(() => {
@@ -31,8 +31,8 @@ function tune(o) {
   if (!m?.isMeshStandardMaterial || m.userData.tuned) return;
   m.userData.tuned = true;
   const metal = m.metalness > 0.3;
-  m.envMapIntensity = metal ? 1.15 : 0.22; // strong reflections on metal only
-  if (metal) m.roughness = Math.min(m.roughness, 0.27);
+  m.envMapIntensity = metal ? 0.6 : 0.06; // reflections mainly on metal
+  if (metal) m.roughness = Math.min(m.roughness, 0.3);
   else if (!m.map) m.roughness = Math.min(m.roughness, 0.6); // slight sheen on skin and leather
 }
 
