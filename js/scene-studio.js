@@ -110,6 +110,7 @@ async function start() {
 
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.05, 32), new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false }));
   marker.rotation.x = -Math.PI / 2;
+  marker.renderOrder = 10; // draw over the ground
   scene.add(marker);
 
   function select(item) {
@@ -211,11 +212,17 @@ async function start() {
   const changeWorld = async () => {
     const value = $('world').value, text = $('prompt').value;
     if (!value) return;
+    // A custom world waits for its description, so its objects can be placed.
+    if (value === 'custom' && !text.trim()) {
+      $('custom').hidden = false;
+      $('saved').textContent = 'Describe your world, then tap Done on the keyboard.';
+      return;
+    }
     const first = !type();
     await commit((p) => { Object.assign(p.settings, { worldType: value, worldPrompt: text }); });
     setWorld();
     // A first choice gets the starter layout. Later changes keep what you placed.
-    if (first) { delete project.settings.sceneData[sceneId]; open(sceneId); }
+    if (first && !project.settings.sceneData[sceneId]?.items) open(sceneId);
   };
   $('world').onchange = changeWorld;
   $('prompt').onchange = changeWorld;
