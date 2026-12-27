@@ -104,13 +104,13 @@ function workspace(p) {
   const removeItem = async (section, item) => {
     if (confirm(`Remove "${item.name}"?`)) await change(p.id, (x) => { x[section] = x[section].filter((i) => i.id !== item.id); });
   };
+  const studio = p.builtIn ? 'studio.html' : 'story-studio.html?id=' + encodeURIComponent(p.id);
   return [
     el('a', { href: '#', textContent: '\u2039 All stories' }),
     el('h2', { textContent: p.title }),
     el('p', { textContent: p.description || 'No description yet.' }),
     el('p', { textContent: [p.genre, p.world, p.style].filter(Boolean).join(' | ') }),
-    el('div', { className: 'row' }, button('Story settings', edit), p.builtIn && el('a', { href: 'studio.html', className: 'primary', textContent: 'Open 3D studio' })),
-    !p.builtIn && el('p', { textContent: 'This story has its own empty library. The 3D studio is not available for new stories yet.' }),
+    el('div', { className: 'row' }, button('Story settings', edit), el('a', { href: studio, className: 'primary', textContent: 'Open 3D studio' })),
     ...SECTIONS.map((s) => el('section', {},
       el('div', { className: 'row between' }, el('h3', { textContent: s[0].toUpperCase() + s.slice(1) }), button('Add', () => editItem(s))),
       ...(p[s].length ? p[s].map((i) => el('div', { className: 'item' }, el('span', {}, el('strong', { textContent: i.name }), el('small', { textContent: i.notes })), button('Edit', () => editItem(s, i)), button('Remove', () => removeItem(s, i), 'danger')))

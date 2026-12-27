@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Story studio | Hyperframe Studio</title>
+<link rel="stylesheet" href="css/dashboard.css">
+<style>
+body{height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 0}
+body>*{max-width:none;margin:0}
+header,.row{display:flex;gap:8px;align-items:center;padding:6px 10px}
+header{justify-content:space-between}
+h1{font-size:17px;flex:1;margin:0}
+#view{flex:1 1 45%;min-height:0;width:100%;display:block;touch-action:none}
+#editor{flex:1 1 55%;min-height:0;overflow:auto;padding-bottom:calc(env(safe-area-inset-bottom) + 16px)}
+.row>*{flex:1;min-width:0}
+button[aria-pressed=true]{background:#5b31a0;border-color:#a978ee}
+select,#name{min-height:44px;width:100%;font:16px system-ui;background:#12141d;color:inherit;border:1px solid #50566e;border-radius:6px;padding:8px}
+label{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;padding:4px 12px}
+label input{padding:4px;min-height:44px}
+#saved,#status{padding:0 12px;font-size:13px}
+@media (orientation:landscape){body{display:grid;grid-template:auto 1fr/1.3fr 1fr}header{grid-column:1/3}#view{height:100%}#editor{height:100%}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script>
+function showError(msg){var s=document.getElementById('status');if(s){s.hidden=false;s.textContent=msg+' Return to your stories or reload the page.';}}
+addEventListener('error',function(e){showError(e.message||'A file failed to load.');},true);
+</script>
+</head>
+<body>
+<header><a href="index.html">‹ Stories</a><h1 id="title">Story studio</h1><button id="reset">Reset camera</button></header>
+<canvas id="view" aria-label="3D character viewport"></canvas>
+<div id="editor">
+<p id="status" role="alert" hidden></p>
+<div class="row"><button data-anim="idle" aria-pressed="true">Idle</button><button data-anim="walk" aria-pressed="false">Walk</button><button id="draw">Stow</button><button id="swing">Swing</button></div>
+<div class="row"><select id="who" aria-label="Character"></select><button id="add">New</button><button id="delete" class="danger">Delete</button></div>
+<div class="row"><input id="name" aria-label="Character name"><select id="stage" aria-label="Environment"><option value="courtyard">Courtyard</option><option value="meadow">Meadow</option><option value="night">Night</option></select></div>
+<div class="row"><button data-tab="Body">Body</button><button data-tab="Face">Face</button><button data-tab="Clothes">Clothes</button><button data-tab="Weapon">Weapon</button></div>
+<div id="fields"></div>
+<p id="saved" role="status"></p>
+</div>
+<script type="module" src="js/story-studio.js"></script>
+</body>
+</html>

@@ -15,7 +15,10 @@ export function normalize(p = {}) {
     settings: p.settings && typeof p.settings === 'object' ? p.settings : {},
   };
   for (const s of SECTIONS)
-    out[s] = (Array.isArray(p[s]) ? p[s] : []).map((i) => ({ id: text(i?.id) || uid(), name: text(i?.name), notes: text(i?.notes) }));
+    out[s] = (Array.isArray(p[s]) ? p[s] : []).map((i) => ({
+      id: text(i?.id) || uid(), name: text(i?.name), notes: text(i?.notes),
+      ...(i?.look && typeof i.look === 'object' && { look: i.look }),
+    }));
   return out;
 }
 
