@@ -3,40 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#12141d">
+<meta name="theme-color" content="#151722">
 <title>Hyperframe Studio</title>
-<link rel="stylesheet" href="css/style.css">
-<style>
-#cast{position:fixed;top:calc(env(safe-area-inset-top) + 68px);left:12px;right:12px;display:flex;justify-content:center;gap:8px;pointer-events:none}
-#cast button{flex:1;max-width:120px;min-height:44px}
-nav button{padding:0 6px}
-</style>
-<script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
-</script>
-<script>
-function showError(msg){var s=document.getElementById('status');if(!s)return;s.hidden=false;s.textContent=msg+' Reload the page to try again.';}
-addEventListener('error',function(e){showError(e.message?'The studio hit an error: '+e.message+'.':'A file failed to load. Check your connection.');},true);
-addEventListener('unhandledrejection',function(e){showError('The studio hit an error: '+e.reason+'.');});
-setTimeout(function(){if(!window.appReady)showError('The studio did not start. It needs iOS 16.4 or newer and a connection to cdn.jsdelivr.net.');},15000);
-</script>
+<link rel="stylesheet" href="css/dashboard.css">
 </head>
 <body>
-<canvas id="view" aria-label="3D arena viewport"></canvas>
-<header><h1>Hyperframe Studio</h1><button id="reset">Reset camera</button></header>
-<div id="cast" role="group" aria-label="Character">
-<button data-hero="kael" aria-pressed="true">Kael</button>
-<button data-hero="alex" aria-pressed="false">Alex</button>
-<button data-hero="lucian" aria-pressed="false">Lucian</button>
-</div>
-<nav aria-label="Actions">
-<button data-anim="idle" aria-pressed="true">Idle</button>
-<button data-anim="walk" aria-pressed="false">Walk</button>
-<button id="draw">Draw</button>
-<button id="swing">Swing</button>
-</nav>
-<p id="status" role="status">Building the arena…</p>
+<h1>Hyperframe Studio</h1>
+<p id="message" role="alert" hidden></p>
+<main id="app"></main>
+<dialog id="dialog"></dialog>
 <noscript><p>Hyperframe Studio needs JavaScript.</p></noscript>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/dashboard.js"></script>
 </body>
 </html>
