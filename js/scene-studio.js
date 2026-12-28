@@ -4,11 +4,14 @@ import { store, uid } from './store.js';
 import { createAvatar, cleanLook } from './avatar.js';
 import { WORLDS } from './worlds.js';
 import { makeWorld, makeAsset, release } from './details.js';
+import { createManager, dress } from './locations.js';
 
 const $ = (id) => document.getElementById(id);
 const projectId = new URLSearchParams(location.search).get('id');
 const VIEWS = { wide: [9, 7, 15], medium: [2.5, 2.2, 7], close: [0.6, 0.5, 3] };
+const LIMIT = 95; // half-width of the placeable world
 const num = (v, d) => (Number.isFinite(v) ? v : d);
+const inWorld = (v) => THREE.MathUtils.clamp(v, -LIMIT, LIMIT);
 
 async function start() {
   let project;
@@ -16,6 +19,7 @@ async function start() {
     const p = data.projects.find((x) => x.id === projectId);
     if (!p || p.builtIn) throw new Error('This story has no scene builder here');
     p.settings.sceneData ||= {};
+    p.settings.districts ||= {};
     return p;
   };
   // Every change is applied to freshly loaded data, so nothing stale is written back.
@@ -38,9 +42,9 @@ async function start() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
   renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 150);
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 260);
   const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0)), hit = new THREE.Vector3();
-  let sceneId, items = [], selected = null, world, down = null, controls;
+  let sceneId, items = [], selected = null, world, down = null, controls, manager, sun;
 
   const aim = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -57,21 +61,19 @@ async function start() {
     if (down.drag) controls.enabled = false;
   });
   controls = new OrbitControls(camera, canvas);
-  Object.assign(controls, { enableDamping: true, enablePan: true, minDistance: 2, maxDistance: 38, maxPolarAngle: 1.52 });
+  Object.assign(controls, { enableDamping: true, enablePan: true, minDistance: 2, maxPolarAngle: 1.52 });
   canvas.addEventListener('pointermove', (e) => {
     if (!down || !e.isPrimary) return;
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) down.moved = true;
     if (!down.drag || !down.moved) return;
     aim(e);
-    if (ray.ray.intersectPlane(floor, hit)) {
-      selected.node.position.x = THREE.MathUtils.clamp(hit.x, -18, 18);
-      selected.node.position.z = THREE.MathUtils.clamp(hit.z, -18, 18);
-    }
+    if (ray.ray.intersectPlane(floor, hit)) selected.node.position.set(inWorld(hit.x), 0, inWorld(hit.z));
   });
   const up = (e) => {
     if (!down || !e.isPrimary) return;
     if (down.drag && down.moved) { selected.auto = false; persist(); }
     else if (!down.moved) { aim(e); select(pick() || null); }
+    else saveCamera();
     down = null;
     controls.enabled = true;
   };
@@ -80,10 +82,23 @@ async function start() {
 
   const type = () => project.settings.worldType;
   const worldKey = () => (type() === 'custom' ? 'custom:' + (project.settings.worldPrompt || '').trim() : type());
+  const sceneData = () => project.settings.sceneData[sceneId] || {};
   const plain = (i) => ({ id: i.id, kind: i.kind, ref: i.ref, pose: i.pose, face: i.face, auto: i.auto, x: i.node.position.x, z: i.node.position.z, r: i.node.rotation.y, s: i.node.scale.x });
+  const report = (e) => { $('saved').textContent = 'Not saved: ' + e.message; };
   const persist = () => commit((p) => {
     (p.settings.sceneData[sceneId] ||= {}).items = items.map(plain);
-  }).catch((e) => { $('saved').textContent = 'Not saved: ' + e.message; });
+  }).catch(report);
+  // The last viewpoint is remembered per scene, apart from the deliberate "Save view".
+  const cameraNow = () => [...camera.position.toArray(), ...controls.target.toArray()];
+  let cameraTimer;
+  const saveCamera = () => {
+    clearTimeout(cameraTimer);
+    const id = sceneId;
+    cameraTimer = setTimeout(() => {
+      if (id === sceneId) commit((p) => { (p.settings.sceneData[id] ||= {}).last = cameraNow(); }).catch(report);
+    }, 700);
+  };
+  canvas.addEventListener('wheel', saveCamera, { passive: true });
 
   // Each scene keeps a separate object layout per world. Characters carry across.
   function arrange(data) {
@@ -158,6 +173,9 @@ async function start() {
   function setWorld() {
     if (world) { scene.remove(world.group); release(world.group); }
     world = makeWorld(type() || 'village', project.settings.worldPrompt);
+    if (type()) dress(world.group, type(), project.settings.worldPrompt);
+    sun = world.group.children.find((o) => o.isDirectionalLight);
+    if (sun) world.group.add(sun.target);
     scene.add(world.group);
     scene.background = new THREE.Color(world.sky);
     scene.fog = new THREE.Fog(world.sky, 30, 75);
@@ -168,17 +186,23 @@ async function start() {
     $('person').replaceChildren(new Option('Add character\u2026', ''), ...project.characters.map((c) => new Option(c.name, 'char:' + c.id)));
   }
 
-  const view = (name) => {
-    const at = selected?.node.position || new THREE.Vector3();
-    controls.target.set(at.x, name === 'close' ? 2.4 : 1.4, at.z);
-    camera.position.set(...VIEWS[name]).add(controls.target);
+  const districtId = () => sceneData().districts?.[worldKey()];
+  const district = () => manager.find(districtId());
+  const lookAtPlace = (x, z, offset = VIEWS.wide, height = 1.4) => {
+    controls.target.set(x, height, z);
+    camera.position.set(...offset).add(controls.target);
   };
-  const home = () => {
-    const cam = project.settings.sceneData[sceneId]?.cam;
-    if (cam?.length === 6 && cam.every(Number.isFinite)) {
+  const view = (name) => {
+    const at = selected?.node.position || controls.target;
+    lookAtPlace(at.x, at.z, VIEWS[name], name === 'close' ? 2.4 : 1.4);
+    saveCamera();
+  };
+  const valid = (c) => c?.length === 6 && c.every(Number.isFinite);
+  const restore = (cam) => {
+    if (valid(cam)) {
       camera.position.set(...cam.slice(0, 3));
       controls.target.set(...cam.slice(3));
-    } else view('wide');
+    } else lookAtPlace(district().x, district().z);
   };
 
   const sceneList = () => $('scene').replaceChildren(...project.scenes.map((s) => new Option(s.name, s.id, false, s.id === sceneId)));
@@ -193,7 +217,8 @@ async function start() {
     (data.items || []).forEach((d) => d && spawn(d));
     sceneList();
     select(null);
-    home();
+    restore(data.last || data.cam);
+    manager.refresh();
   }
   async function newScene(name, copy) {
     const id = uid();
@@ -204,16 +229,20 @@ async function start() {
     });
     await open(id);
   }
+  // New items appear where the camera is looking.
   const add = (value) => {
     if (!type()) return void ($('saved').textContent = 'Choose a world type first.');
     const [kind, ref] = value.split(/:(.*)/);
-    const n = items.filter((i) => i.kind === 'char').length;
-    const item = spawn({ kind, ref, x: kind === 'char' ? ((n % 5) - 2) * 1.6 : 0, z: kind === 'char' ? 1 : -3 });
-    select(item);
+    const near = items.filter((i) => i.node.position.distanceTo(controls.target) < 5).length;
+    const x = inWorld(controls.target.x + (near ? ((near % 5) - 2) * 1.8 : 0)), z = inWorld(controls.target.z);
+    select(spawn({ kind, ref, x, z }));
     persist();
   };
   for (const id of ['asset', 'person']) $(id).onchange = (e) => { if (e.target.value) add(e.target.value); e.target.value = ''; };
-  $('item').onchange = (e) => select(items.find((i) => i.id === e.target.value) || null);
+  $('item').onchange = (e) => {
+    select(items.find((i) => i.id === e.target.value) || null);
+    if (selected) { lookAtPlace(selected.node.position.x, selected.node.position.z); saveCamera(); }
+  };
   const act = (id, fn) => { $(id).onclick = () => { if (selected) { fn(selected.node); selected.auto = false; persist(); } }; };
   act('left', (n) => { n.rotation.y += Math.PI / 12; });
   act('right', (n) => { n.rotation.y -= Math.PI / 12; });
@@ -228,8 +257,8 @@ async function start() {
     persist();
   };
   for (const name of Object.keys(VIEWS)) $(name).onclick = () => view(name);
-  $('reset').onclick = home;
-  $('keep').onclick = () => commit((p) => { (p.settings.sceneData[sceneId] ||= {}).cam = [...camera.position.toArray(), ...controls.target.toArray()]; });
+  $('reset').onclick = () => { restore(sceneData().cam); saveCamera(); };
+  $('keep').onclick = () => commit((p) => { Object.assign((p.settings.sceneData[sceneId] ||= {}), { cam: cameraNow(), last: cameraNow() }); });
   $('scene').onchange = async (e) => { const id = e.target.value; await commit((p) => { p.settings.lastScene = id; }); await open(id); };
   $('new').onclick = () => newScene('Scene ' + (project.scenes.length + 1));
   $('copy').onclick = () => newScene(project.scenes.find((s) => s.id === sceneId).name + ' copy', project.settings.sceneData[sceneId]);
@@ -254,7 +283,12 @@ async function start() {
       $('saved').textContent = 'Describe your world, then tap Done on the keyboard.';
       return;
     }
-    await commit((p) => { Object.assign(p.settings, { worldType: value, worldPrompt: text }); });
+    await commit((p) => {
+      Object.assign(p.settings, { worldType: value, worldPrompt: text });
+      // A saved viewpoint belongs to the old world's layout.
+      const data = p.settings.sceneData[sceneId];
+      if (data) delete data.last;
+    });
     setWorld();
     await open(sceneId);
   };
@@ -267,6 +301,30 @@ async function start() {
     camera.aspect = canvas.clientWidth / canvas.clientHeight;
     camera.updateProjectionMatrix();
   }).observe(canvas);
+
+  manager = createManager({
+    renderer, scene,
+    world: () => ({ key: type() ? worldKey() : null, type: type(), prompt: project.settings.worldPrompt }),
+    custom: () => project.settings.districts[worldKey()] || [],
+    saveCustom: (list) => commit((p) => { p.settings.districts[worldKey()] = list; }),
+    current: districtId,
+    choose: async (d) => {
+      lookAtPlace(d.x, d.z);
+      await commit((p) => {
+        const data = (p.settings.sceneData[sceneId] ||= {});
+        (data.districts ||= {})[worldKey()] = d.id;
+        data.last = cameraNow();
+      });
+    },
+    viewCentre: () => controls.target,
+    bring: () => {
+      if (!selected) return void ($('saved').textContent = 'Select a character or object first.');
+      selected.node.position.set(inWorld(controls.target.x), 0, inWorld(controls.target.z));
+      selected.auto = false;
+      persist();
+    },
+    message: (text) => { $('saved').textContent = text; },
+  });
 
   setWorld();
   if (!project.scenes.length) await newScene('Scene 1');
@@ -294,6 +352,11 @@ async function start() {
     marker.visible = !!selected;
     if (selected) marker.position.set(selected.node.position.x, 0.08, selected.node.position.z);
     controls.update();
+    // Shadows follow the area being viewed.
+    if (sun) {
+      sun.target.position.set(controls.target.x, 0, controls.target.z);
+      sun.position.set(controls.target.x + 8, 16, controls.target.z + 10);
+    }
     renderer.render(scene, camera);
     window.drawCalls = renderer.info.render.calls;
     window.geometries = renderer.info.memory.geometries;
