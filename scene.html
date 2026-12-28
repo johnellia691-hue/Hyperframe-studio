@@ -6,12 +6,13 @@
 <title>Scene builder | Hyperframe Studio</title>
 <link rel="stylesheet" href="css/dashboard.css">
 <style>
-body{height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 0}
+html,body{overscroll-behavior:none}
+body{height:100dvh;overflow:hidden;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 0}
 body>*{max-width:none;margin:0}
 header,.row{display:flex;gap:6px;align-items:center;padding:4px 8px}
 h1{font-size:16px;flex:1;margin:0}
 #view{flex:1 1 55%;min-height:0;width:100%;display:block;touch-action:none}
-#editor{flex:1 1 45%;min-height:0;overflow:auto;padding-bottom:calc(env(safe-area-inset-bottom) + 12px)}
+#editor{flex:1 1 45%;min-height:0;overflow:auto;overscroll-behavior:contain;padding-bottom:calc(env(safe-area-inset-bottom) + 12px)}
 .row>*{flex:1;min-width:0}
 .row button{padding:8px 2px}
 select,#prompt{min-height:44px;width:100%;font:16px system-ui;background:#12141d;color:inherit;border:1px solid #50566e;border-radius:6px;padding:8px}
@@ -19,7 +20,7 @@ select,#prompt{min-height:44px;width:100%;font:16px system-ui;background:#12141d
 @media (orientation:landscape){body{display:grid;grid-template:auto 1fr/1.4fr 1fr}header{grid-column:1/3}#view,#editor{height:100%}}
 </style>
 <script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./js/avatar.js":"./js/avatar-live.js","./js/details.js":"./js/districts.js"}}
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","three/addons/controls/OrbitControls.js":"./js/touch-controls.js","./js/avatar.js":"./js/avatar-live.js","./js/details.js":"./js/magic.js"}}
 </script>
 <script>
 function showError(msg){var s=document.getElementById('status');if(s){s.hidden=false;s.textContent=msg+' Return to your stories or reload the page.';}}
