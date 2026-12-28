@@ -34,7 +34,7 @@ const KITS = {
   forest: { items: [...ring('pine', 9, 8, 1.3), ...ring('tree', 5, 11), ...ring('rock', 4, 4)] },
   castle: { pad: '#77736b', items: [...ring('castle tower', 4, 11), ['stone wall', -4, -10], ['stone wall', 0, -10], ['stone wall', 4, -10]] },
   temple: { items: ring('magic tree', 4, 14) },
-  crystals: { items: [...ring('crystal', 9, 7, 2.4), ...ring('crystal', 4, 3, 3.5)] },
+  crystals: { pad: '#5d5670', items: [...ring('crystal', 9, 9, 1.3), ...ring('crystal', 3, 4, 2)] },
   ruins: { pad: '#6d6678', items: [...ring('stone wall', 5, 8), ...ring('rock', 6, 4, 1.4)] },
   lake: { water: true, items: [...ring('crystal', 5, 10), ...ring('giant mushroom', 3, 12)] },
   magicwood: { items: [...ring('magic tree', 8, 8, 1.4), ...ring('giant mushroom', 6, 4)] },
@@ -67,9 +67,25 @@ function shape(group, geo, color, x, y, z, glow = 0) {
   group.add(mesh);
 }
 
+// Shrink away the street buildings, trees and lamps that fall inside a district.
+function clear(group, places) {
+  const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), gone = new THREE.Matrix4().makeScale(0, 0, 0);
+  group.traverse((mesh) => {
+    if (!mesh.isInstancedMesh) return;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      at.setFromMatrixPosition(matrix);
+      if (places.some((d) => Math.hypot(at.x - d.x, at.z - d.z) < 18)) mesh.setMatrixAt(i, gone);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+}
+
 // Dressing belongs to the world group, so it leaves when the world changes.
 export function dress(group, type, prompt) {
-  for (const d of builtIn(type, prompt).slice(1)) {
+  const places = builtIn(type, prompt).slice(1);
+  clear(group, places);
+  for (const d of places) {
     const kit = KITS[d.kit];
     if (kit.pad) shape(group, new THREE.CylinderGeometry(13, 13, 0.06, 40), kit.pad, d.x, 0.015, d.z);
     if (kit.water) {
