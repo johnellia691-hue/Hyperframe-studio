@@ -42,8 +42,8 @@ function shard(seed, radius, height) {
 function fantasy(group) {
   const colors = ['#9b5cff', '#3d7bff', '#2ee6e0', '#ffc94d'];
   const floating = [], sparks = [], sparkColors = [];
-  // Crystal formations: two close by, the rest spread toward the horizon.
-  const sites = [[-23, -14, 6], [23, -18, 7], [-12, -30, 9], [14, -27, 4], [-42, -12, 6], [40, -44, 11], [-24, -50, 8], [24, -58, 9], [22, 24, 5], [-23, 27, 6], [60, -16, 10], [-70, -38, 12], [0, -84, 14], [56, 30, 8]];
+  // Near ones hang over the open staging area; far ones float above the rooftops.
+  const sites = [[-13, -16, 6], [-4, -18, 8], [9, -17, 6], [16, -7, 6], [-17, 3, 7], [30, -18, 14], [-30, -12, 13], [-40, -48, 28], [28, -60, 30], [0, -86, 34], [-70, -30, 26], [62, -14, 24], [52, 34, 22], [-18, 34, 20]];
   sites.forEach(([x, z, y], i) => {
     const color = colors[i % 4], size = 1.2 + rnd(i) * 1.5, formation = new THREE.Group();
     const shards = [place(shard(i, size * 0.55, size * 3), 0, 0, 0)];
@@ -63,7 +63,7 @@ function fantasy(group) {
     }
   });
   // Broken floating monuments with glowing runes.
-  [[-31, -26, 2], [30, -10, 3], [6, -44, 6]].forEach(([x, z, y], i) => {
+  [[-15, -7, 0.6], [15, -13, 1.2], [6, -18, 2]].forEach(([x, z, y], i) => {
     const monument = new THREE.Group();
     merged(monument, [place(new THREE.CylinderGeometry(1.1, 1.4, 4, 4), 0, 2, 0), place(new THREE.CylinderGeometry(0.8, 1.05, 2.6, 4), 0.3, 5.9, 0, 1, 1, 1, 0.12), place(new THREE.ConeGeometry(0.85, 1.8, 4), 0.7, 8.9, 0, 1, 1, 1, 0.22), ...[0, 1, 2, 3, 4].map((k) => place(new THREE.DodecahedronGeometry(0.35), Math.cos(k * 2) * 1.8, 3.8 + k * 0.5, Math.sin(k * 2) * 1.8))], mat('#8d85a3'));
     merged(monument, [1, 2, 3].map((k) => place(new THREE.OctahedronGeometry(0.3), 0, k * 0.95, 1, 1, 1.6, 0.25)), mat(colors[(i + 2) % 4], 1));
