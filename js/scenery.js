@@ -102,8 +102,8 @@ function harbour(g, x, z) {
     add(g, box(2.2, 0.25, 11), '#8b6a44', x + dx, 0.45, z + 5);
     for (let i = 0; i < 4; i++) for (const s of [-1.2, 1.2]) add(g, cyl(0.16, 0.16, 1.4, 6), '#5b3d28', x + dx + s, 0.5, z + 1 + i * 3);
   }
-  boat(g, x - 3, z + 8, 0.2);
-  boat(g, x + 8, z + 7, -0.4, 1.4);
+  boat(g, x - 2, z + 9, 0.2, 0.8);
+  boat(g, x - 11.5, z + 8, -0.4, 1.1);
   for (let i = 0; i < 16; i++) {
     const px = x - 11 + rnd(i) * 22, pz = z - 1.5 - rnd(i + 5) * 3;
     if (i % 3 === 0) add(g, box(1, 1, 1), '#a57c48', px, 0.5, pz, { ry: i });
@@ -203,7 +203,8 @@ function marker(g, d, i) {
   ctx.textAlign = 'center';
   ctx.fillText(d.name, 128, 41, 240);
   const sign = add(g, box(5, 1.25, 0.15), '#ffffff', d.x, 2.6, d.z + 15);
-  sign.material = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+  // Cached by name, so switching worlds does not pile up textures.
+  sign.material = mats['sign:' + d.name] ||= new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
   for (const s of [-2.2, 2.2]) add(g, box(0.18, 2.4, 0.18), '#5b3d28', d.x + s, 1.2, d.z + 15);
   add(g, box(2.4, 0.05, 6), ['#9a9286', '#8d7355', '#b4aea4'][i % 3], d.x, 0.06, d.z + 12);
   for (let k = 0; k < 14; k++) {
@@ -215,6 +216,9 @@ function marker(g, d, i) {
 export function dress(group, type, prompt) {
   baseDress(group, type, prompt);
   const extra = new THREE.Group();
+  // The village's crop fields would cover the Riverside district.
+  if (builtIn(type, prompt)[0].id.startsWith('village'))
+    group.traverse((o) => { if (o.isInstancedMesh && ['c9b04a', '7a9a3a', '6e5134'].includes(o.material.color.getHexString())) o.visible = false; });
   builtIn(type, prompt).slice(1).forEach((d, i) => {
     marker(extra, d, i);
     if (d.kit === 'harbour') {
@@ -226,7 +230,13 @@ export function dress(group, type, prompt) {
       const make = { crystals, ruins, magicwood: forest, island }[d.kit];
       if (!make) return;
       for (const o of [...group.children]) if (o.isGroup && Math.hypot(o.position.x - d.x, o.position.z - d.z) < 15) { release(o); group.remove(o); }
-      make(extra, d.x, d.z);
+      if (d.kit !== 'island') return make(extra, d.x, d.z);
+      // Smaller and set back, so it does not block the view of the district.
+      const isle = new THREE.Group();
+      island(isle, 0, 0);
+      isle.scale.setScalar(0.65);
+      isle.position.set(d.x, 0, d.z - 9);
+      extra.add(isle);
     }
   });
   group.add(extra);
@@ -278,6 +288,22 @@ function assist(api) {
 
 export function createManager(api) {
   let scenery = null, built = '';
+  // Hide street buildings inside custom districts; they return if the district is deleted.
+  const gone = new THREE.Matrix4().makeScale(0, 0, 0), matrix = new THREE.Matrix4(), at = new THREE.Vector3();
+  function clearStreets(list) {
+    api.scene.traverse((mesh) => {
+      if (!mesh.isInstancedMesh) return;
+      const original = (mesh.userData.original ||= mesh.instanceMatrix.array.slice());
+      mesh.instanceMatrix.array.set(original);
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix);
+        at.setFromMatrixPosition(matrix);
+        // Roads and other world-wide pieces sit at the origin, so leave those.
+        if ((at.x || at.z) && list.some((d) => Math.hypot(at.x - d.x, at.z - d.z) < 18)) mesh.setMatrixAt(i, gone);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+  }
   // Scenery for the player's own districts, chosen from each name.
   function rebuild(force) {
     const list = api.world().key ? api.custom() : [];
@@ -289,6 +315,7 @@ export function createManager(api) {
     scenery.userData.scenery = true;
     for (const d of list) themeFor(d)(scenery, d.x, d.z);
     api.scene.add(scenery);
+    clearStreets(list);
   }
   const manager = baseManager({
     ...api,
