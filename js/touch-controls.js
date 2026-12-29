@@ -12,6 +12,19 @@ export class OrbitControls extends Base {
     this.panSpeed = SPEEDS[read()] || SPEEDS.Fast;
     // Stop Safari zooming the whole page during a pinch.
     element.addEventListener('gesturestart', (e) => e.preventDefault());
+    // The studio saves the viewpoint on a wheel event. Two-finger gestures send none,
+    // so send an empty one (no zoom) when they finish. The studio debounces the save.
+    let fingers = 0, multi = false;
+    element.addEventListener('pointerdown', () => { if (++fingers > 1) multi = true; });
+    const lift = () => {
+      fingers = Math.max(0, fingers - 1);
+      if (!fingers && multi) {
+        multi = false;
+        setTimeout(() => element.dispatchEvent(new WheelEvent('wheel', { deltaY: 0 })), 400);
+      }
+    };
+    element.addEventListener('pointerup', lift);
+    element.addEventListener('pointercancel', lift);
     this.addButtons();
   }
 
