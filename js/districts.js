@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeWorld as baseWorld, makeAsset, release } from './details.js?base';
 import { readPrompt, WORLDS } from './worlds.js';
+import { buildingParts as building } from './buildings.js';
 export { makeAsset, release };
 
 const STREETS = [-34, 8, 44], AVENUES = [-30, 30], END = 96, RIVER = -54;
@@ -50,67 +51,8 @@ function instances(group, parts, spots, shadow = false) {
   });
 }
 
-// Window with frame, sill and mullion on a wall facing +z (or -z when back).
-function window_(parts, c, x, y, z, glow) {
-  const f = Math.sign(z);
-  parts.push(B(c.trim, x, y, z, 0.95, 1.15, 0.12), B(c.glass, x, y, z + f * 0.05, 0.75, 0.95, 0.08, glow), B(c.trim, x, y, z + f * 0.1, 0.06, 0.95, 0.04), B(c.trim, x, y - 0.63, z + f * 0.08, 1.1, 0.12, 0.24));
-}
-
-// Four silhouettes per world style.
-function building(style, k, c) {
-  const p = [], wall = c.walls[k % c.walls.length], roof = c.roofs[k % c.roofs.length];
-  const w = [6, 5, 7, 4.4][k], d = 5;
-  const front = d / 2 + 0.04;
-  const windows = (floors, width, z, from = 0, step = 1.9) => {
-    const cols = Math.max(2, Math.floor(width / 1.7));
-    for (let f = from; f < floors; f++) for (let i = 0; i < cols; i++) window_(p, c, (i - (cols - 1) / 2) * (width / cols), 1.5 + f * step, z, c.lit);
-  };
-  const door = () => p.push(B(c.trim, 0, 1.05, front, 1.3, 2.1, 0.14), B(c.door, 0, 1, front + 0.08, 1, 1.9, 0.08), B('#c9a54a', 0.3, 1, front + 0.15, 0.1, 0.1, 0.06), B(c.base, 0, 0.1, front + 0.5, 1.8, 0.2, 0.9));
-  if (style === 'scifi') {
-    const h = [14, 20, 11, 26][k];
-    p.push(B(wall, 0, h * 0.3, 0, w, h * 0.6, d), B(wall, 0, h * 0.75, 0, w * 0.72, h * 0.3, d * 0.72), S(k % 2 ? 'cyl' : 'cone', roof, 0, h * 0.95, 0, w * 0.6, h * 0.1, d * 0.6), S('cyl', c.trim, 0, h * 1.1, 0, 0.15, h * 0.2, 0.15));
-    for (let y = 2; y < h * 0.6; y += 2) p.push(B(c.glass, 0, y, 0, w + 0.1, 0.35, d + 0.1, 0.9));
-    p.push(B('#28e0ff', 0, h * 0.6, 0, w + 0.5, 0.18, d + 0.5, 1), B('#ff3fd0', w / 2 + 0.1, h * 0.35, front, 0.18, h * 0.5, 0.18, 1));
-    door();
-  } else if (style === 'fantasy') {
-    const h = [8, 12, 6, 15][k], r = w * 0.75;
-    p.push(S('cyl', c.base, 0, 0.4, 0, r + 0.8, 0.8, r + 0.8), S('cyl', wall, 0, h / 2, 0, r, h, r), S('cone', roof, 0, h + 2.2, 0, r + 1.6, 4.4, r + 1.6), S('ball', c.glass, 0, h + 4.6, 0, 0.6, 0.6, 0.6, 1), S('cyl', c.trim, 0, h * 0.68, 0, r + 0.9, 0.3, r + 0.9));
-    for (let y = 2.4; y < h - 0.6; y += 2.4) for (const x of [-0.9, 0.9]) window_(p, c, x, y, r / 2, 0.8);
-    for (const s of [-1, 1]) p.push(S('cyl', wall, s * r * 0.65, h * 0.35, 0, r * 0.4, h * 0.7, r * 0.4), S('cone', roof, s * r * 0.65, h * 0.7 + 1, 0, r * 0.65, 2, r * 0.65));
-    p.push(B(c.door, 0, 1.1, r / 2, 1.1, 2.2, 0.2));
-  } else if (style === 'medieval') {
-    const floors = [2, 3, 2, 4][k], h = floors * 1.9 + 0.5;
-    p.push(B(c.base, 0, 0.3, 0, w + 0.3, 0.6, d + 0.3), B(wall, 0, h / 2, 0, w, h, d));
-    if (k === 3) {
-      p.push(S('cone', roof, 0, h + 2.4, 0, w + 2.4, 4.8, d + 1.8));
-      for (let x = -1.8; x <= 1.8; x += 0.9) p.push(B(c.base, x, h + 0.25, front, 0.5, 0.5, 0.4));
-    } else {
-      p.push(S('gable', roof, 0, h, 0, w + 0.9, 2.8, d + 0.7), S('gable', wall, 0, h, 0, w - 0.3, 2.3, d + 0.78), B('#8b6a58', w * 0.28, h + 1.9, -1, 0.6, 2, 0.6), B(c.base, w * 0.28, h + 3, -1, 0.8, 0.2, 0.8));
-      for (let i = 0; i <= floors; i++) p.push(B(c.door, 0, i * 1.9 + 0.45, front, w + 0.1, 0.18, 0.14));
-      for (let x = -w / 2; x <= w / 2 + 0.01; x += w / 3) p.push(B(c.door, x, h / 2, front, 0.18, h, 0.12));
-      if (k === 1) p.push(B(wall, 0, h - 0.95, 0.35, w + 0.5, 1.9, d));
-    }
-    windows(floors, w, k === 1 ? front + 0.35 : front, 1);
-    if (k === 2) for (let i = 0; i < 7; i++) p.push(B(i % 2 ? '#e8ddc0' : '#a93a34', -2.4 + i * 0.8, 2.5, front + 0.7, 0.8, 0.14, 1.5));
-    door();
-  } else {
-    const floors = style === 'school' ? [3, 2, 3, 4][k] : [4, 7, 3, 9][k], h = floors * 1.9 + 0.7, wide = style === 'school' ? w * 1.5 : w;
-    p.push(B(wall, 0, h / 2, 0, wide, h, d), B(c.base, 0, h + 0.2, 0, wide + 0.35, 0.4, d + 0.35), B(c.trim, 0, 2.55, 0, wide + 0.2, 0.22, d + 0.2));
-    windows(floors, wide, front, 1);
-    windows(floors, wide, -front, 1);
-    door();
-    if (k % 2) for (let f = 1; f < floors; f++) {
-      p.push(B(c.base, 0, f * 1.9 + 0.55, front + 0.5, wide * 0.8, 0.14, 1), B(c.door, 0, f * 1.9 + 1.25, front + 0.98, wide * 0.8, 0.08, 0.08));
-      for (let x = -wide * 0.4; x <= wide * 0.4; x += wide * 0.2) p.push(B(c.door, x, f * 1.9 + 0.92, front + 0.98, 0.07, 0.7, 0.07));
-    }
-    else {
-      for (const x of [-wide * 0.31, wide * 0.31]) p.push(B(c.glass, x, 1.25, front, wide * 0.3, 1.9, 0.1, 0.25), B(c.trim, x, 1.25, front + 0.08, 0.08, 1.9, 0.04));
-      p.push(B(roof, 0, 2.55, front + 0.6, wide * 0.95, 0.16, 1.2), B(c.door, 0, 3, front + 0.1, wide * 0.6, 0.5, 0.1));
-    }
-    p.push(B('#7d828a', -wide * 0.25, h + 0.75, -1, 1.5, 0.8, 1.2), S('cyl', '#8a6f58', wide * 0.25, h + 1.1, 0.5, 1.4, 1.5, 1.4), S('cone', roof, wide * 0.25, h + 2.1, 0.5, 1.6, 0.6, 1.6));
-  }
-  return p;
-}
+// Distant lots drop small details.
+const simple = (parts) => parts.filter(([shape, , , , , w, h]) => shape !== 'box' || w * h > 0.8);
 
 const P = (walls, roofs, trim, glass, base, door, extra = {}) => ({ walls, roofs, trim, glass, base, door, lit: 0, ...extra });
 const LOOK = {
@@ -126,7 +68,7 @@ LOOK.school.lit = 0;
 
 function districts(id, read, custom) {
   const c = LOOK[id], g = new THREE.Group();
-  const style = id === 'village' || id === 'horror' ? 'medieval' : id === 'school' || id === 'fantasy' || id === 'scifi' || id === 'medieval' ? id : 'modern';
+  const style = ['school', 'fantasy', 'scifi', 'medieval', 'village', 'horror'].includes(id) ? id : 'modern';
   const river = id === 'village' || id === 'fantasy' || (custom && /river|canal/.test(read.text));
   const japan = custom && /japan|tokyo|kyoto|sakura/.test(read.text);
   const one = (parts) => instances(g, parts, [[0, 0]]);
@@ -163,7 +105,7 @@ function districts(id, read, custom) {
   }
 
   // Buildings line every road, outside the central staging area.
-  const lots = [[], [], [], []];
+  const lots = Array.from({ length: 8 }, () => []), far = [[], [], [], []];
   let n = 0;
   for (const [list, vertical] of [[STREETS, false], [AVENUES, true]]) for (const at of list) for (const s of [-1, 1]) for (let t = -84; t <= 84; t += japan ? 8 : 10) {
     const x = vertical ? at + s * 7.5 : t, z = vertical ? t : at + s * 7.5;
@@ -171,16 +113,18 @@ function districts(id, read, custom) {
     if (crossing || (Math.abs(x) < 20 && Math.abs(z) < 20) || (river && Math.abs(x - RIVER) < 9) || Math.hypot(x, z - -62) < 13) continue;
     n++;
     if ((id === 'village' || id === 'horror') && rnd(n) > 0.55) continue;
-    if (vertical && lots.flat().some(([a, b]) => Math.hypot(a - x, b - z) < 7)) continue;
-    lots[(n * 3 + Math.floor(rnd(n) * 4)) % 4].push([x, z, vertical ? (-s * Math.PI) / 2 : s > 0 ? Math.PI : 0, 0.82 + rnd(n + 9) * 0.3]);
+    if (vertical && lots.concat(far).flat().some(([a, b]) => Math.hypot(a - x, b - z) < 8)) continue;
+    const v = (n * 3 + Math.floor(rnd(n) * 8)) % 8;
+    (Math.hypot(x, z) > 60 ? far[v % 4] : lots[v]).push([x, z, vertical ? (-s * Math.PI) / 2 : s > 0 ? Math.PI : 0, (0.75 + rnd(n + 9) * 0.15) * (japan ? 0.8 : 1)]);
   }
-  lots.forEach((spots, k) => instances(g, building(style, k, c), spots));
+  lots.forEach((spots, k) => spots.length && instances(g, building(style, k, c), spots));
+  far.forEach((spots, k) => spots.length && instances(g, simple(building(style, k, c)), spots));
 
   // Landmark closing the view.
   const tall = building(style === 'modern' || style === 'school' ? 'modern' : style, 3, c);
   const clock = [B(c.walls[0], 0, 11, 0, 6, 22, 6), B(c.trim, 0, 22.4, 0, 7, 0.8, 7), S('cone', c.roofs[0], 0, 27, 0, 9, 9, 9), S('cyl', '#f6f2e4', 0, 18.5, 3.05, 3.6, 0.1, 3.6), B(c.trim, 0, 18.5, 3.2, 3.6, 3.6, 0.04), B('#f6f2e4', 0, 18.5, 3.25, 3.2, 3.2, 0.04), B('#222222', 0, 19.2, 3.32, 0.2, 1.5, 0.04), B('#222222', 0.5, 18.5, 3.32, 1.1, 0.2, 0.04), B(c.door, 0, 2, 3.05, 2.6, 4, 0.2)];
   instances(g, style === 'scifi' || style === 'fantasy' ? tall : clock, [[0, -62, 0, style === 'scifi' || style === 'fantasy' ? 1.7 : 1]]);
-  if (style === 'medieval') for (const x of [-9, 9]) instances(g, building('medieval', 3, c), [[x, -64, 0, 1.3]]);
+  if (style === 'medieval') for (const x of [-9, 9]) instances(g, building('medieval', 2, c), [[x, -64, 0, 1.3]]);
 
   // Trees in parks and forests, and street lamps.
   const trees = [], lamps = [];
