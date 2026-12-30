@@ -56,7 +56,16 @@ const park = (dead) => { fountain(dead ? '#55525c' : '#c4c2bc'); for (let i = 0;
 const houses = (walls, roof, ruined) => { for (let i = 0; i < 6; i++) { const x = (i % 3) * 7 - 7, z = i < 3 ? -5 : 5; hall(x, z, 5, ruined && i % 2 ? 3 : 4.5, 5, walls[i % walls.length], roof, !(ruined && i % 2), ruined ? '#151318' : '#9fd0ee'); if (ruined) box('#2a211e', x + 1, 4.5, z, 0.3, 6, 0.3, 0, 0.8); else box('#8a867c', x + 1.5, 6, z, 0.8, 2, 0.8); } };
 const block = (walls, h, roof = '#56545c') => { walls.forEach((c, i) => hall((i - (walls.length - 1) / 2) * 7, i % 2 * -3, 6, h - (i % 2) * 4, 7, c, roof, false)); };
 
-const SPOTS = [[-72, -13], [72, 26], [-72, 26], [72, -68], [-72, -68], [72, 72], [-72, 72]];
+// Open ground per world, measured against roads and district scenery. Same order as LANDMARKS.
+const SPOTS = {
+  medieval: [[-44, -50], [0, 30], [14, 30], [-40, -6], [44, -6], [-38, 22], [44, 30]],
+  modern: [[-42, -6], [42, -8], [-40, 22], [0, 30], [-14, 30], [44, 22], [-44, -48]],
+  scifi: [[-40, -4], [0, 58], [40, -6], [-38, 22], [0, 32], [40, 22], [-16, 30]],
+  school: [[-40, 22], [0, 30], [-14, 32], [0, 58], [44, 24], [14, 30], [-18, -48]],
+  village: [[-42, -8], [0, 58], [0, 30], [18, -48], [44, 22], [42, -6], [46, -48]],
+  horror: [[-40, -6], [42, -6], [-2, 32], [12, 32], [-42, 22], [0, 58], [18, -50]],
+  fantasy: [[44, -6], [46, -50], [14, 30], [-38, -6], [-40, 22], [44, 22], [-14, 32]],
+};
 export const LANDMARKS = {
   medieval: [['Castle', () => castle('#a9a39a', '#46566b')], ['Blacksmith', () => { hall(-2, 0, 9, 5, 7, '#77736b', '#5d4a3c'); box('#8a3f2e', 4, 4.5, -2, 2, 9, 2); box('#ff7a2b', 5, 1.2, 3, 2, 1, 1.5, 1); box('#222222', 3, 1.2, 5, 1.6, 0.6, 0.7); }], ['Tavern', () => { hall(0, 0, 12, 8, 8, '#e2d3ac', '#8a3f2e', true, '#f2cf7a', 0.5); for (const x of [-4, 0, 4]) cyl('#6b4a2e', x, 6, 1.6, 1.4); box('#e8c766', 6.6, 4, 4.3, 1.6, 1.2, 0.15); }], ['Market square', market], ['Stone bridge', () => bridge('#9a958c')], ['Gate and watchtowers', () => { for (const x of [-6, 6]) tower(x, 0, 4, 13, '#a9a39a', '#8a3f2e'); box('#a9a39a', 0, 7, 0, 8, 3, 3); for (let x = -3; x <= 3; x++) box('#33302c', x, 3, 0, 0.2, 5.5, 0.2); }], ['Town fountain', () => fountain('#a9a39a')]],
   modern: [['Shopping centre', () => { hall(0, 0, 18, 7, 10, '#e2e4e8', '#c2383d', false, '#6fa8d0', 0.2); box('#2f66b0', 0, 6, 5.3, 9, 1.4, 0.2, 0.4); }], ['Skyscrapers', () => block(['#6f8fb0', '#8fa3b5', '#4f6a8a'], 32, '#eef0f2')], ['Parking garage', () => { for (let y = 0; y < 4; y++) { box('#8b8d91', 0, y * 3 + 0.3, 0, 16, 0.5, 10); box('#c4c2bc', 0, y * 3 + 1, 5, 16, 0.9, 0.2); for (let x = -5; x <= 5; x += 5) box(['#c2383d', '#2f66b0', '#e0b96e'][(y + x / 5 + 3) % 3], x, y * 3 + 1.2, 1, 2, 1.2, 3.5); } for (const x of [-7.8, 7.8]) for (const z of [-4.8, 4.8]) box('#77736b', x, 4.8, z, 0.6, 9.6, 0.6); }], ['Petrol station', () => { hall(0, -5, 9, 4, 4, '#eef0f2', '#c2383d', false); box('#c2383d', 0, 5, 3, 14, 0.7, 7); for (const x of [-4, 4]) { box('#eef0f2', x, 2.5, 3, 0.4, 5, 0.4); box('#2f7d5a', x + 1.2, 1, 3, 0.8, 2, 0.6); } }], ['Office complex', () => block(['#d9d3c5', '#d9d3c5'], 17)], ['Apartments', () => houses(['#c7785a', '#e0b96e', '#9b6f82'], '#56545c')], ['City park', () => park()]],
@@ -67,12 +76,13 @@ export const LANDMARKS = {
   fantasy: [['Magic temple', () => { for (let i = 0; i < 3; i++) box('#a9a0b8', 0, 0.4 + i * 0.8, 0, 20 - i * 2, 0.8, 16 - i * 2); for (let x = -6; x <= 6; x += 3) for (const z of [-4, 4]) cyl('#e5dcf0', x, z, 1.1, 8, 2.4); box('#e8c766', 0, 11, 0, 15, 1, 11); add('cone', '#7a4fc4', 0, 14.5, 0, 14, 6, 11); add('gem', '#7ee7f0', 0, 6, 0, 2.5, 4, 2.5, 1); }], ['Ancient castle', () => castle('#e5dcf0', '#7a4fc4')], ['Guardian statues', () => statue('#a9a0b8')], ['Mage towers', () => { for (const [x, h] of [[-6, 16], [0, 24], [6, 13]]) { tower(x, 0, 3.5, h, '#cfe3d6', '#2f8f9d'); add('gem', '#c77dff', x, h + 7, 0, 1.5, 2.5, 1.5, 1); } }], ['Ancient ruins', () => { for (let i = 0; i < 10; i++) cyl('#b7b0a0', (i % 5) * 4 - 8, i < 5 ? -4 : 4, 1.4, 2 + (i * 3) % 7); box('#b7b0a0', -6, 6, -4, 6, 0.8, 1.6, 0, 0.12); box('#b7b0a0', 1, 0.8, 0, 8, 1.2, 1.2, 0, 0.1); }], ['Floating isles', floating], ['Crystal grove', crystals]],
 };
 
-function build(list) {
+function build(list, spots, areas) {
   const sets = new Map(), o = new THREE.Object3D(), group = new THREE.Group();
   list.forEach(([, make], i) => {
     out = [];
     make();
-    const [px, pz] = SPOTS[i];
+    const [px, pz] = spots[i], area = new THREE.Box3();
+    areas.push(area);
     for (const [s, color, x, y, z, w, h, d, glow, rz, rx] of out) {
       // Turn each landmark so its front faces the centre of the map.
       o.position.set(px + (px < 0 ? z : -z), y, pz + (px < 0 ? -x : x));
@@ -82,7 +92,10 @@ function build(list) {
       const local = new THREE.Matrix4().compose(new THREE.Vector3(), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz, 'ZXY')), new THREE.Vector3(w, h, d));
       const key = color + glow;
       if (!sets.has(key)) sets.set(key, { color, glow, parts: [] });
-      sets.get(key).parts.push(GEO[s].clone().applyMatrix4(local).applyMatrix4(o.matrix));
+      const part = GEO[s].clone().applyMatrix4(local).applyMatrix4(o.matrix);
+      part.computeBoundingBox();
+      area.union(part.boundingBox);
+      sets.get(key).parts.push(part);
     }
   });
   for (const { color, glow, parts } of sets.values()) {
@@ -96,13 +109,13 @@ function build(list) {
 }
 
 // Hide existing trees, lamps and buildings that would poke through a landmark.
-function clear(root, count) {
+function clear(root, areas) {
   const m = new THREE.Matrix4(), p = new THREE.Vector3(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
   root.traverse((o) => {
     if (!o.isInstancedMesh) return;
     for (let i = 0; i < o.count; i++) {
       o.getMatrixAt(i, m); p.setFromMatrixPosition(m);
-      if (SPOTS.slice(0, count).some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 13)) o.setMatrixAt(i, zero);
+      if (areas.some(({ min, max }) => p.x > min.x - 2 && p.x < max.x + 2 && p.z > min.z - 2 && p.z < max.z + 2)) o.setMatrixAt(i, zero);
     }
     o.instanceMatrix.needsUpdate = true;
   });
@@ -111,9 +124,9 @@ function clear(root, count) {
 export function makeWorld(type, prompt) {
   const world = base(type, prompt);
   const id = type === 'custom' ? readPrompt(prompt).base : type;
-  const list = LANDMARKS[id] || LANDMARKS.village;
-  clear(world.group, list.length);
-  const marks = build(list);
+  const key = LANDMARKS[id] ? id : 'village', areas = [];
+  const marks = build(LANDMARKS[key], SPOTS[key], areas);
+  clear(world.group, areas);
   world.group.add(marks);
   return world;
 }
