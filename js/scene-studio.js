@@ -5,6 +5,7 @@ import { createAvatar, cleanLook } from './avatar.js';
 import { WORLDS } from './worlds.js';
 import { makeWorld, makeAsset, release } from './details.js';
 import { createManager, dress } from './locations.js';
+import { createTimeline } from './timeline.js';
 
 const $ = (id) => document.getElementById(id);
 const projectId = new URLSearchParams(location.search).get('id');
@@ -44,7 +45,7 @@ async function start() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 260);
   const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0)), hit = new THREE.Vector3();
-  let sceneId, items = [], selected = null, world, down = null, controls, manager, sun;
+  let sceneId, items = [], selected = null, timeline, world, down = null, controls, manager, sun;
 
   const aim = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -168,6 +169,7 @@ async function start() {
     $('pose').disabled = $('face').disabled = item?.kind !== 'char';
     $('pose').value = item?.pose || 'idle';
     $('face').value = item?.face || 'default';
+    timeline.draw();
   }
 
   function setWorld() {
@@ -207,6 +209,7 @@ async function start() {
 
   const sceneList = () => $('scene').replaceChildren(...project.scenes.map((s) => new Option(s.name, s.id, false, s.id === sceneId)));
   async function open(id) {
+    timeline.open();
     [...items].forEach(despawn);
     sceneId = id;
     const data = structuredClone(project.settings.sceneData[id] || {});
@@ -219,6 +222,7 @@ async function start() {
     select(null);
     restore(data.last || data.cam);
     manager.refresh();
+    timeline.open(data.timeline);
   }
   async function newScene(name, copy) {
     const id = uid();
@@ -302,6 +306,11 @@ async function start() {
     camera.updateProjectionMatrix();
   }).observe(canvas);
 
+  timeline = createTimeline({
+    host: $('editor'), view: canvas, camera, controls, items: () => items, label,
+    save: (t) => commit((p) => { (p.settings.sceneData[sceneId] ||= {}).timeline = t; }).catch(report),
+  });
+
   manager = createManager({
     renderer, scene,
     world: () => ({ key: type() ? worldKey() : null, type: type(), prompt: project.settings.worldPrompt }),
@@ -332,13 +341,15 @@ async function start() {
   if (!type()) $('saved').textContent = 'Choose a world type to begin.';
 
   renderer.setAnimationLoop((now) => {
-    const t = now / 1000;
+    const t = timeline.tick(now) ?? now / 1000;
     for (const i of items) {
       const a = i.avatar;
       if (!a) continue;
-      const step = i.pose === 'walk' ? Math.sin(t * 4) : 0;
-      const sit = i.pose === 'sit', cheer = i.pose === 'cheer';
-      const swing = i.pose === 'attack' ? Math.sin(t * 5) : null;
+      const pose = i.tlPose || i.pose, run = pose === 'run';
+      const step = pose === 'walk' ? Math.sin(t * 4) : run ? Math.sin(t * 9) * 1.5 : 0;
+      const sit = pose === 'sit', cheer = pose === 'cheer';
+      i.node.position.y = pose === 'jump' ? Math.abs(Math.sin(t * 4)) * 1.1 : 0;
+      const swing = pose === 'attack' ? Math.sin(t * 5) : null;
       a.hips.position.y = sit ? 0.65 : 1.12;
       a.legR.hip.rotation.x = sit ? -1.55 : step * 0.6;
       a.legL.hip.rotation.x = sit ? -1.55 : -step * 0.6;
