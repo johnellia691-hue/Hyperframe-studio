@@ -155,3 +155,13 @@ test('repeated cycles keep one voice and one listener; Pause, Stop and data stil
   s.stop(); assert.equal(s.voices(), 0); assert.equal(s.run(100), 0);
   assert.equal(s.saved.length, 0); assert.deepEqual(s.data, scene(true));
 });
+
+test('audio is scheduled even if resume() never settles', async () => {
+  const s = await setup();
+  const resume = FakeContext.prototype.resume;
+  FakeContext.prototype.resume = function () { resume.call(this); return new Promise(() => {}); };
+  try {
+    await s.press(); s.run(500);
+    assert.equal(s.voices(), 1);
+  } finally { FakeContext.prototype.resume = resume; }
+});

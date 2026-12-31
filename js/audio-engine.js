@@ -18,6 +18,8 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
       if (made !== ctx) return;
       if (made.state === 'interrupted') stale = true;
       if (anchor && made.state !== 'running') { stale = true; stop(); onInterrupt(); }
+      // Safari can start the context while the resume() promise never settles: schedule from here too.
+      else if (!anchor && position && made.state === 'running') schedule();
     };
     return ctx;
   }

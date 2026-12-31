@@ -17,7 +17,7 @@ export function sample(keys, t) {
 export function createTimeline({ host, view, camera, controls, items, label, save }) {
   let d, T = 0, zoom = 50, track = 'cam', key = null, clip = null, playing = false, origin = 0, active = false, frame = null;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-  const css = el('style', { textContent: '#tl{padding:4px 8px;touch-action:manipulation}#tl .row{padding:2px 0;flex-wrap:wrap}#tl .row>*{flex:1 0 56px}#tlscroll{overflow-x:auto;border:1px solid #50566e}.lane{position:relative;height:34px;border-top:1px solid #333a50}.lane.on{background:#252b45}.lane>b{position:sticky;left:4px;font-size:11px;pointer-events:none}.lane>i{position:absolute;top:8px;width:18px;height:18px;margin-left:-9px;transform:rotate(45deg) scale(.8);background:#ffd23f}.lane>i.sel{background:#fff;outline:2px solid #f55}.lane>s{position:absolute;top:14px;height:16px;background:#3a7;font-size:10px;overflow:hidden;white-space:nowrap;text-decoration:none}#ruler{height:30px;touch-action:none;background:repeating-linear-gradient(90deg,#889 0 1px,transparent 1px var(--s))}#ruler span{position:absolute;font-size:10px;top:12px}#head{position:absolute;top:0;bottom:0;width:2px;background:#f55;pointer-events:none}#cap{position:fixed;left:8%;right:8%;text-align:center;background:#000b;color:#fff;padding:6px;border-radius:6px;pointer-events:none}' });
+  const css = el('style', { textContent: '#tl{padding:4px 8px;touch-action:manipulation}#tl .row{padding:2px 0;flex-wrap:wrap}#tl .row>*{flex:1 0 56px}#tlscroll{overflow-x:auto;border:1px solid #50566e}.lane{position:relative;height:34px;border-top:1px solid #333a50}.lane.on{background:#252b45}.lane>b{position:sticky;left:4px;font-size:11px;pointer-events:none}.lane>i{position:absolute;top:8px;width:18px;height:18px;margin-left:-9px;transform:rotate(45deg) scale(.8);background:#ffd23f}.lane>i.sel{background:#fff;outline:2px solid #f55}.lane>s{position:absolute;top:14px;height:16px;background:#3a7;font-size:10px;overflow:hidden;white-space:nowrap;text-decoration:none}#ruler{height:30px;touch-action:none;background:repeating-linear-gradient(90deg,#889 0 1px,transparent 1px var(--s))}#ruler span{position:absolute;font-size:10px;top:12px}#head{position:absolute;z-index:5;top:0;bottom:0;width:2px;background:#f55;pointer-events:none}#cap{position:fixed;left:8%;right:8%;text-align:center;background:#000b;color:#fff;padding:6px;border-radius:6px;pointer-events:none}' });
   const time = el('output'), ruler = el('div', { id: 'ruler' }), lanes = el('div'), head = el('div', { id: 'head' });
   // Audio changes save through the same path as keys, so every wrapper sees them.
   const audio = createAudioLane({
@@ -33,7 +33,7 @@ export function createTimeline({ host, view, camera, controls, items, label, sav
       return saved;
     },
   });
-  const body = el('div', { style: 'position:relative' }, ruler, lanes, audio.lane, head);
+  const body = el('div', { style: 'position:relative;isolation:isolate' }, ruler, lanes, audio.lane, head);
   const cap = el('div', { id: 'cap', hidden: true });
   const btn = (text, fn) => el('button', { textContent: text, onclick: fn });
   const tracks = () => [['cam', 'Camera'], ...items().filter((i) => i.kind === 'char').map((i) => [i.id, label(i)]), ['say', 'Dialogue']];
