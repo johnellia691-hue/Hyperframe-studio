@@ -1,8 +1,8 @@
-// Web Audio playback for one clip, with the clock the timeline follows.
-export const audioEnd = (audio) => Math.max(0, ...(audio?.clips || []).map((c) => (Number(c.t) || 0) + (Number(c.duration) || 0)));
+// Web Audio playback for every clip in a scene, with the clock the timeline follows.
+export { audioEnd } from './audio-model.js';
 
-export function createAudioEngine({ onInterrupt, onBlocked }) {
-  let ctx = null, clip = null, track = null, buffer = null, source = null, position = null, anchor = null, token = 0;
+export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
+  let ctx = null, voices = [], position = null, anchor = null, token = 0;
 
   function context() {
     if (ctx && ctx.state !== 'closed') return ctx;
@@ -14,36 +14,50 @@ export function createAudioEngine({ onInterrupt, onBlocked }) {
     return ctx;
   }
   function halt() {
-    if (!source) return;
-    try { source.stop(); } catch { /* already stopped */ }
-    source.disconnect();
-    source = null;
+    for (const v of voices) {
+      try { v.source.stop(); } catch { /* already stopped */ }
+      v.source.disconnect();
+      v.gain.disconnect();
+    }
+    voices = [];
   }
   function stop() {
     token++;
     position = anchor = null;
     halt();
   }
+  const level = (clip, tracks) => {
+    const track = tracks.find((t) => t.id === clip.trackId);
+    return track?.mute ? 0 : (clip.volume ?? 1) * (track?.volume ?? 1);
+  };
+  const playable = () => (state()?.clips || []).some((c) => buffers.has(c.assetId));
+
   function schedule() {
     halt();
     anchor = null;
-    if (!clip || !buffer || !position || ctx.state !== 'running') return;
-    const at = position(), now = ctx.currentTime, into = at - clip.t, skip = Math.max(0, into);
+    if (!position || ctx.state !== 'running' || !playable()) return;
+    const audio = state(), at = position(), now = ctx.currentTime;
     anchor = { ctx: now, t: at };
-    if (skip >= clip.duration) return;
-    const gain = ctx.createGain();
-    gain.gain.value = track?.mute ? 0 : (clip.volume ?? 1) * (track?.volume ?? 1);
-    gain.connect(ctx.destination);
-    source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(gain);
-    source.start(now + Math.max(0, -into), (clip.offset || 0) + skip, clip.duration - skip);
+    for (const clip of audio.clips) {
+      const buffer = buffers.get(clip.assetId);
+      if (!buffer) continue;
+      const offset = clip.offset || 0, into = at - clip.t, skip = Math.max(0, into);
+      const length = Math.min(clip.duration, buffer.duration - offset);
+      if (skip >= length) continue;
+      const gain = ctx.createGain(), source = ctx.createBufferSource();
+      gain.gain.value = level(clip, audio.tracks || []);
+      gain.connect(ctx.destination);
+      source.buffer = buffer;
+      source.connect(gain);
+      source.start(now + Math.max(0, -into), offset + skip, length - skip);
+      voices.push({ id: clip.id, source, gain });
+    }
   }
   // getTime returns the timeline position in seconds at the moment audio can start.
   async function play(getTime) {
     stop();
     position = getTime;
-    if (!buffer) return;
+    if (!playable()) return;
     const mine = token, c = context();
     if (c.state !== 'running') {
       const timer = setTimeout(() => { if (mine === token && c.state !== 'running') onBlocked(); }, 1500);
@@ -58,18 +72,15 @@ export function createAudioEngine({ onInterrupt, onBlocked }) {
     stop,
     // Call directly from a tap: Safari only unlocks audio inside a user gesture.
     unlock() {
-      if (!clip) return;
+      if (!state()?.clips?.length) return;
       const c = context();
       if (c.state !== 'running') c.resume().catch(() => {});
     },
-    set(nextClip, nextTrack, nextBuffer) {
-      clip = nextClip; track = nextTrack; buffer = nextBuffer;
-      halt();
-      anchor = null;
-    },
-    // Tells the engine a clip is coming, so a Play tap during loading still unlocks audio.
-    expect(nextClip) { clip = nextClip; buffer = null; halt(); anchor = null; },
     retry() { if (position) play(position); },
+    // Live volume change while a slider is moving.
+    preview(clip) {
+      for (const v of voices) if (v.id === clip.id) v.gain.gain.value = level(clip, state()?.tracks || []);
+    },
     decode(data) {
       const c = context();
       return new Promise((resolve, reject) => {

@@ -97,7 +97,11 @@ export function createTimeline({ host, view, camera, controls, items, label, sav
   const action = el('select', { ariaLabel: 'Action' }, ...['idle', 'walk', 'run', 'jump', 'attack', 'sit', 'cheer'].map((v) => new Option(v)));
   action.onchange = () => { if (key && 'pose' in key) { key.pose = action.value; changed(); } };
   const number = (name, min, max, set) => { const i = el('input', { type: 'number', min, max, ariaLabel: name, title: name, style: 'font-size:16px;width:56px' }); i.onchange = () => { set(Math.max(min, Math.min(max, Number(i.value) || min))); save(structuredClone(d)); seek(T); draw(); }; return i; };
-  const length = number('Duration (seconds)', 1, 300, (v) => (d.duration = v)), fps = number('Frames per second', 12, 60, (v) => (d.fps = v));
+  const length = number('Duration (seconds)', 1, 300, (v) => {
+    const need = Math.min(300, Math.ceil(audio.end()));
+    d.duration = Math.max(v, need);
+    audio.say(v < need ? `Duration stays at ${need}s so audio is not cut off.` : '');
+  }), fps = number('Frames per second', 12, 60, (v) => (d.fps = v));
   const play = btn('▶ Play', () => {
     playing = !playing;
     if (playing) { audio.unlock(); seek(T >= d.duration ? 0 : T); }
