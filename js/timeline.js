@@ -15,7 +15,7 @@ export function sample(keys, t) {
 }
 
 export function createTimeline({ host, view, camera, controls, items, label, save }) {
-  let d, T = 0, zoom = 50, track = 'cam', key = null, clip = null, playing = false, origin = 0, active = false;
+  let d, T = 0, zoom = 50, track = 'cam', key = null, clip = null, playing = false, origin = 0, active = false, frame = null;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const css = el('style', { textContent: '#tl{padding:4px 8px;touch-action:manipulation}#tl .row{padding:2px 0;flex-wrap:wrap}#tl .row>*{flex:1 0 56px}#tlscroll{overflow-x:auto;border:1px solid #50566e}.lane{position:relative;height:34px;border-top:1px solid #333a50}.lane.on{background:#252b45}.lane>b{position:sticky;left:4px;font-size:11px;pointer-events:none}.lane>i{position:absolute;top:8px;width:18px;height:18px;margin-left:-9px;transform:rotate(45deg) scale(.8);background:#ffd23f}.lane>i.sel{background:#fff;outline:2px solid #f55}.lane>s{position:absolute;top:14px;height:16px;background:#3a7;font-size:10px;overflow:hidden;white-space:nowrap;text-decoration:none}#ruler{height:30px;touch-action:none;background:repeating-linear-gradient(90deg,#889 0 1px,transparent 1px var(--s))}#ruler span{position:absolute;font-size:10px;top:12px}#head{position:absolute;top:0;bottom:0;width:2px;background:#f55;pointer-events:none}#cap{position:fixed;left:8%;right:8%;text-align:center;background:#000b;color:#fff;padding:6px;border-radius:6px;pointer-events:none}' });
   const time = el('output'), ruler = el('div', { id: 'ruler' }), lanes = el('div'), head = el('div', { id: 'head' });
@@ -67,7 +67,7 @@ export function createTimeline({ host, view, camera, controls, items, label, sav
     head.style.left = T * zoom + 'px';
   }
   const elapsed = () => Math.max(0, Math.min(d.duration, (performance.now() - origin) / 1000));
-  const seek = (t) => { T = snap(t); origin = performance.now() - T * 1000; if (playing) audio.play(elapsed); apply(); };
+  const seek = (t) => { T = snap(t); origin = performance.now() - T * 1000; frame = null; if (playing) audio.play(elapsed); apply(); };
 
   function addKey() {
     let data;
@@ -113,7 +113,8 @@ export function createTimeline({ host, view, camera, controls, items, label, sav
     if (message) audio.say(message);
   };
   const stop = () => { pause(); seek(0); };
-  const hidden = () => { if (playing && d.audio?.clips?.length) pause('Paused in the background. Tap Play to continue.'); };
+  // Pause every scene, with or without audio, so the playhead stays where the viewer left it.
+  const hidden = () => { if (playing) pause('Paused in the background. Tap Play to continue.'); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) hidden(); });
   addEventListener('pagehide', hidden);
 
@@ -175,7 +176,12 @@ export function createTimeline({ host, view, camera, controls, items, label, sav
       if (playing) {
         // While audio is sounding, its clock leads and the picture follows.
         const heard = audio.time();
+        // A stalled audio clock pauses playback from inside time().
+        if (!playing) return T;
         if (heard !== null) origin = now - heard * 1000;
+        // Frames can stop without a visibility event (system overlays, dialogs): do not skip ahead.
+        else if (frame !== null && now - frame > 500) origin += now - frame;
+        frame = now;
         T = Math.max(0, Math.min(d.duration, (now - origin) / 1000));
         apply();
         if (T >= d.duration) pause();

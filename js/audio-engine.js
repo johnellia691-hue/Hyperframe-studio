@@ -3,6 +3,9 @@ export { audioEnd } from './audio-model.js';
 
 export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
   let ctx = null, voices = [], position = null, anchor = null, token = 0;
+  // After an interruption iOS Safari can leave a context that says "running" but makes no
+  // sound and never advances. Such a context is marked stale and replaced on the next tap.
+  let stale = false, watch = null;
 
   function context() {
     if (ctx && ctx.state !== 'closed') return ctx;
@@ -10,8 +13,35 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     // A call, Siri or an app switch moves a running context to "interrupted" or "suspended".
-    ctx.onstatechange = () => { if (anchor && ctx.state !== 'running') { stop(); onInterrupt(); } };
+    const made = ctx;
+    made.onstatechange = () => {
+      if (made !== ctx) return;
+      if (made.state === 'interrupted') stale = true;
+      if (anchor && made.state !== 'running') { stale = true; stop(); onInterrupt(); }
+    };
     return ctx;
+  }
+  function discard() {
+    stop();
+    if (ctx) {
+      ctx.onstatechange = null;
+      if (ctx.state !== 'closed') ctx.close?.()?.catch(() => {});
+    }
+    ctx = null;
+    stale = false;
+  }
+  // The audio position, or null. A clock that stays frozen across many frames counts as interrupted.
+  function time() {
+    if (!anchor || ctx.state !== 'running') return null;
+    const wall = performance.now(), clock = ctx.currentTime;
+    if (!watch || watch.clock !== clock) watch = { clock, wall, stalled: 0 };
+    else {
+      // Capped per frame, so one long pause of the page is not mistaken for a dead clock.
+      watch.stalled += Math.min(100, wall - watch.wall);
+      watch.wall = wall;
+      if (watch.stalled >= 750) { stale = true; stop(); onInterrupt(); return null; }
+    }
+    return anchor.t + clock - anchor.ctx;
   }
   function halt() {
     for (const v of voices) {
@@ -23,7 +53,7 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
   }
   function stop() {
     token++;
-    position = anchor = null;
+    position = anchor = watch = null;
     halt();
   }
   const level = (clip, tracks) => {
@@ -34,7 +64,7 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
 
   function schedule() {
     halt();
-    anchor = null;
+    anchor = watch = null;
     if (!position || ctx.state !== 'running' || !playable()) return;
     const audio = state(), at = position(), now = ctx.currentTime;
     anchor = { ctx: now, t: at };
@@ -60,12 +90,17 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     if (!playable()) return;
     const mine = token, c = context();
     if (c.state !== 'running') {
-      const timer = setTimeout(() => { if (mine === token && c.state !== 'running') onBlocked(); }, 1500);
-      try { await c.resume(); } catch { onBlocked(); }
+      const timer = setTimeout(() => { if (mine === token && c.state !== 'running') { stale = true; onBlocked(); } }, 1500);
+      try { await c.resume(); } catch { if (mine === token) { stale = true; onBlocked(); } }
       if (c.state === 'running') clearTimeout(timer);
     }
     if (mine === token) schedule();
   }
+
+  // Going to the background: silence everything and distrust the current context.
+  const interrupt = () => { stop(); if (ctx) stale = true; };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); });
+  addEventListener('pagehide', interrupt);
 
   return {
     play,
@@ -73,6 +108,8 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     // Call directly from a tap: Safari only unlocks audio inside a user gesture.
     unlock() {
       if (!state()?.clips?.length) return;
+      // Decoded buffers are not tied to a context, so they carry over to the new one.
+      if (stale || ctx?.state === 'interrupted') discard();
       const c = context();
       if (c.state !== 'running') c.resume().catch(() => {});
     },
@@ -88,6 +125,6 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
         c.decodeAudioData(data.slice(0), resolve, fail)?.catch(() => {});
       });
     },
-    time: () => (anchor && ctx.state === 'running' ? anchor.t + ctx.currentTime - anchor.ctx : null),
+    time,
   };
 }
