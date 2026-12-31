@@ -1,5 +1,7 @@
 // AI Director: wraps the existing timeline. The built-in planner is rule-based, not an AI model.
 import { createTimeline as base, sample } from './timeline.js?base';
+import { uid } from './store.js';
+import { audioEnd } from './audio-engine.js';
 export { sample };
 
 const DUR = { walk: 3, run: 1.6, jump: 1.6, attack: 2, draw: 1, stow: 1, turn: 0.6, sit: 2, cheer: 2, idle: 1 };
@@ -182,11 +184,25 @@ export function createTimeline(opts) {
     const cast = {};
     for (const i of items()) if (i.kind === 'char' && !cast[label(i)]) cast[label(i)] = { id: i.id, x: i.node.position.x, z: i.node.position.z, r: i.node.rotation.y, s: i.node.scale.x };
     const made = compile(plan, cast);
+    // Never shorten the scene below its audio, and keep the ids of unchanged lines.
+    made.duration = Math.min(300, Math.max(made.duration, Math.ceil(audioEnd(data?.audio))));
+    const earlier = [...(data?.say || [])];
+    made.say = made.say.map((l) => {
+      const n = earlier.findIndex((o) => o.who === l.who && o.text === l.text);
+      return { id: (n >= 0 && earlier.splice(n, 1)[0].id) || uid(), ...l };
+    });
     previous = data;
     await put({ ...data, ...made, tracks: { ...data?.tracks, ...made.tracks }, say: made.say.length ? made.say : data?.say || [] });
     out.textContent += '\nApplied. Press ▶ Play on the timeline.';
   }
   const apply = button('Apply to Timeline', applyPlan);
+  // Undo restores the earlier animation but keeps the audio as it is now.
+  const undo = () => {
+    if (previous === undefined) return;
+    const old = previous || { duration: 10, fps: 30, tracks: {}, say: [] };
+    put(data?.audio ? { ...old, audio: data.audio, duration: Math.min(300, Math.max(old.duration || 10, Math.ceil(audioEnd(data.audio)))) } : old);
+    previous = undefined;
+  };
 
   const prompt = () => `Reply with JSON only for an animation plan. Format: {"events":[{"t":0,"d":3,"who":["Name"],"action":"walk","to":"OtherName or each"}],"camera":[{"t":0,"shot":"wide"}],"say":[{"t":1,"d":2,"who":"Name","text":"..."}]}. Actions: ${Object.keys(DUR)}. Shots: ${Object.keys(DIST)}. Times are seconds. Characters: ${chosen()}. ${context()} Scene: ${box.value}`;
   host.append(el('details', { style: 'padding:8px', ontoggle: (e) => e.target.open && refresh() },
@@ -195,7 +211,7 @@ export function createTimeline(opts) {
     button('Generate Animation Plan', generate),
     button('Copy prompt for Claude', () => navigator.clipboard.writeText(prompt()).then(() => (out.textContent = 'Copied. Paste into Claude, then paste its reply in the box above.'), () => (out.textContent = prompt()))),
     out, apply,
-    button('Undo last apply', () => { if (previous !== undefined) { put(previous || { duration: 10, fps: 30, tracks: {}, say: [] }); previous = undefined; } }),
+    button('Undo last apply', undo),
     button('Clear', () => { box.value = ''; clear(); })));
   apply.disabled = true;
 
