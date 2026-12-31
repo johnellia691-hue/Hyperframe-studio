@@ -34,9 +34,10 @@ class FakeContext {
   async close() { this.state = 'closed'; this.live.clear(); }
   createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
   createBufferSource() {
-    const ctx = this, source = { connect() {}, disconnect() {}, start() { ctx.live.add(source); }, stop() { ctx.live.delete(source); } };
+    const ctx = this, source = { connect() {}, disconnect() {}, start() { if (source.buffer?.duration) ctx.live.add(source); }, stop() { ctx.live.delete(source); } };
     return source;
   }
+  createBuffer() { return {}; }
   decodeAudioData(data, ok) { ok({ duration: 20 }); }
   set(state) { this.state = state; this.onstatechange?.(); }
 }
@@ -94,7 +95,7 @@ test('background and return: resumes in place on a fresh audio context, in sync'
   await s.press(); const before = s.run(2000);
   s.hide();
   assert.equal(s.play.textContent, '▶ Play'); assert.equal(s.voices(), 0);
-  contexts[0].dead = true; // the iOS zombie: still "running", clock frozen
+  contexts.at(-1).dead = true; // the iOS zombie: still "running", clock frozen
   clock += 60000; s.show();
   near(s.run(500), before);
   await s.press(); const after = s.run(2000);
@@ -102,26 +103,26 @@ test('background and return: resumes in place on a fresh audio context, in sync'
   // Camera and hero ease between keyframes, so compare with the eased position at the same time.
   const k = after / 20, eased = 20 * k * k * (3 - 2 * k);
   near(s.camera.position.toArray()[0], eased, 0.01); near(s.hero.node.position.x, eased, 0.01);
-  assert.equal(contexts.length, 2); assert.equal(contexts[0].state, 'closed'); assert.equal(s.voices(), 1);
+  assert.equal(contexts.length, 3); assert.equal(contexts[1].state, 'closed'); assert.equal(s.voices(), 1);
 });
 
 test('audio clock that freezes with no event pauses, then Play recovers', async () => {
   const s = await setup();
   await s.press(); s.run(1000);
-  contexts[0].dead = true;
+  contexts.at(-1).dead = true;
   const stuck = s.run(2000);
   assert.equal(s.play.textContent, '▶ Play'); assert.equal(s.voices(), 0);
   await s.press(); near(s.run(1000), stuck + 1);
-  assert.equal(contexts.length, 2);
+  assert.equal(contexts.length, 3);
 });
 
 test('interrupted context (call or Siri) is replaced on the next Play', async () => {
   const s = await setup();
   await s.press(); const before = s.run(1000);
-  contexts[0].set('interrupted');
+  contexts.at(-1).set('interrupted');
   assert.equal(s.play.textContent, '▶ Play');
   await s.press(); near(s.run(1000), before + 1);
-  assert.equal(contexts.length, 2); assert.equal(s.voices(), 1);
+  assert.equal(contexts.length, 3); assert.equal(s.voices(), 1);
 });
 
 test('scene without audio does not jump ahead while hidden', async () => {
@@ -164,4 +165,15 @@ test('audio is scheduled even if resume() never settles', async () => {
     await s.press(); s.run(500);
     assert.equal(s.voices(), 1);
   } finally { FakeContext.prototype.resume = resume; }
+});
+
+test('first Play uses a context made in the tap, not the one that loaded the files', async () => {
+  const s = await setup();
+  assert.equal(contexts.length, 1);
+  await s.press(); s.run(500);
+  assert.equal(contexts.length, 2); assert.equal(contexts[0].state, 'closed');
+  assert.equal(contexts[1].live.size, 1);
+  // Later taps reuse it.
+  await s.press(); await s.press();
+  assert.equal(contexts.length, 2); assert.equal(s.voices(), 1);
 });

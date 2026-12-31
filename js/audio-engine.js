@@ -6,6 +6,10 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
   // After an interruption iOS Safari can leave a context that says "running" but makes no
   // sound and never advances. Such a context is marked stale and replaced on the next tap.
   let stale = false, watch = null;
+  // iPhone Safari can stay silent on a context made while the scene loads, so playback
+  // only uses one made inside a tap. Loading still needs a context to decode files.
+  let fromTap = false;
+  const decoding = new Set();
 
   function context() {
     if (ctx && ctx.state !== 'closed') return ctx;
@@ -13,6 +17,7 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     // A call, Siri or an app switch moves a running context to "interrupted" or "suspended".
+    fromTap = false;
     const made = ctx;
     made.onstatechange = () => {
       if (made !== ctx) return;
@@ -26,8 +31,12 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
   function discard() {
     stop();
     if (ctx) {
-      ctx.onstatechange = null;
-      if (ctx.state !== 'closed') ctx.close?.()?.catch(() => {});
+      const old = ctx;
+      old.onstatechange = null;
+      // Files may still be decoding on it, so close it only after they finish.
+      const close = () => { if (old.state !== 'closed') old.close?.()?.catch(() => {}); };
+      if (decoding.size) Promise.allSettled([...decoding]).then(close);
+      else close();
     }
     ctx = null;
     stale = false;
@@ -111,9 +120,15 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     unlock() {
       if (!state()?.clips?.length) return;
       // Decoded buffers are not tied to a context, so they carry over to the new one.
-      if (stale || ctx?.state === 'interrupted') discard();
+      if (ctx && (stale || !fromTap || ctx.state === 'interrupted')) discard();
       const c = context();
+      fromTap = true;
       if (c.state !== 'running') c.resume().catch(() => {});
+      // Start something inside the tap itself: one silent sample.
+      const silence = c.createBufferSource();
+      silence.buffer = c.createBuffer(1, 1, 22050);
+      silence.connect(c.destination);
+      silence.start();
     },
     retry() { if (position) play(position); },
     // Live volume change while a slider is moving.
@@ -122,10 +137,13 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     },
     decode(data) {
       const c = context();
-      return new Promise((resolve, reject) => {
+      const done = new Promise((resolve, reject) => {
         const fail = () => reject(new Error('This file could not be read. Try an MP3, M4A or WAV file.'));
         c.decodeAudioData(data.slice(0), resolve, fail)?.catch(() => {});
       });
+      decoding.add(done);
+      done.catch(() => {}).then(() => decoding.delete(done));
+      return done;
     },
     time,
   };
