@@ -144,7 +144,6 @@ await check('after leaving and returning, Play reconnects and Pause silences at 
   await button('❚❚ Pause').tap();
   await c.page.waitForTimeout(200);
   assert.ok(await c.page.evaluate(() => window.level()) < 0.01, 'still sounding 200ms after Pause');
-  console.log((await c.page.evaluate(() => JSON.parse(localStorage.getItem('hyperframe.audiolog')))).filter((l) => /tap|reconnect|clock moving/.test(l)).join('\n'));
   assert.deepEqual(c.errors, []);
 });
 await c.context.close();
