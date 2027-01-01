@@ -26,12 +26,19 @@ globalThis.addEventListener = (type, fn) => (listeners.win[type] ||= []).push(fn
 globalThis.Option = function (text) { return { text }; };
 
 const contexts = [];
+// WebKit's shared output device (SharedAudioDestinationAdapter): one per page, started only
+// when no context is attached yet. If iOS kills it, it stays "started" until every context lets go.
+const device = { attached: new Set(), started: false, broken: false };
+const attach = (c) => { if (!device.started) { device.started = true; device.broken = false; } device.attached.add(c); };
+const detach = (c) => { device.attached.delete(c); if (!device.attached.size) device.started = false; };
 class FakeContext {
   constructor() { this.state = 'suspended'; this.born = clock; this.dead = false; this.live = new Set(); contexts.push(this); }
   // Advances with the wall clock unless the context has become a zombie.
-  get currentTime() { if (!this.dead) this.last = (clock - this.born) / 1000; return this.last || 0; }
-  async resume() { this.state = 'running'; this.onstatechange?.(); }
-  async close() { this.state = 'closed'; this.live.clear(); }
+  get currentTime() { if (!this.dead && !(device.broken && device.attached.has(this))) this.last = (clock - this.born) / 1000; return this.last || 0; }
+  async resume() { attach(this); this.dead = false; this.state = 'running'; this.onstatechange?.(); }
+  // close() lets go of the device only later, as in a real browser; suspend() lets go at once.
+  async suspend() { detach(this); this.dead = false; this.state = 'suspended'; this.onstatechange?.(); }
+  async close() { this.state = 'closed'; this.live.clear(); await null; detach(this); }
   createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
   createBufferSource() {
     const ctx = this, source = { connect() {}, disconnect() {}, start() { if (source.buffer?.duration) ctx.live.add(source); }, stop() { ctx.live.delete(source); } };
@@ -68,7 +75,7 @@ const scene = (withAudio) => ({
 });
 
 async function setup(withAudio = true) {
-  nodes.length = 0; contexts.length = 0; listeners.doc = {}; listeners.win = {}; document.hidden = false;
+  nodes.length = 0; contexts.length = 0; device.attached.clear(); device.started = device.broken = false; listeners.doc = {}; listeners.win = {}; document.hidden = false;
   const camera = { position: vector(), fov: 48, updateProjectionMatrix() {} }, controls = { target: vector() };
   const hero = { id: 'hero', kind: 'char', node: { position: { x: 0, set(x) { this.x = x; } }, rotation: {}, scale: { setScalar() {} } } };
   const saved = [];
@@ -90,12 +97,12 @@ async function setup(withAudio = true) {
 }
 const near = (a, b, slack = 0.1) => assert.ok(Math.abs(a - b) <= slack, `${a} is not near ${b}`);
 
-test('background and return: resumes in place on a fresh audio context, in sync', async () => {
+test('background and return: reconnects the same context and resumes in place, in sync', async () => {
   const s = await setup();
   await s.press(); const before = s.run(2000);
   s.hide();
   assert.equal(s.play.textContent, '▶ Play'); assert.equal(s.voices(), 0);
-  contexts.at(-1).dead = true; // the iOS zombie: still "running", clock frozen
+  device.broken = true; // the iOS zombie: still "running", clock frozen
   clock += 60000; s.show();
   near(s.run(500), before);
   await s.press(); const after = s.run(2000);
@@ -103,7 +110,7 @@ test('background and return: resumes in place on a fresh audio context, in sync'
   // Camera and hero ease between keyframes, so compare with the eased position at the same time.
   const k = after / 20, eased = 20 * k * k * (3 - 2 * k);
   near(s.camera.position.toArray()[0], eased, 0.01); near(s.hero.node.position.x, eased, 0.01);
-  assert.equal(contexts.length, 3); assert.equal(contexts[1].state, 'closed'); assert.equal(s.voices(), 1);
+  assert.equal(contexts.length, 2); assert.equal(s.voices(), 1);
 });
 
 test('audio clock that freezes with no event pauses, then Play recovers', async () => {
@@ -113,16 +120,16 @@ test('audio clock that freezes with no event pauses, then Play recovers', async 
   const stuck = s.run(2000);
   assert.equal(s.play.textContent, '▶ Play'); assert.equal(s.voices(), 0);
   await s.press(); near(s.run(1000), stuck + 1);
-  assert.equal(contexts.length, 3);
+  assert.equal(contexts.length, 2);
 });
 
-test('interrupted context (call or Siri) is replaced on the next Play', async () => {
+test('interrupted context (call or Siri) is reconnected on the next Play', async () => {
   const s = await setup();
   await s.press(); const before = s.run(1000);
   contexts.at(-1).set('interrupted');
   assert.equal(s.play.textContent, '▶ Play');
   await s.press(); near(s.run(1000), before + 1);
-  assert.equal(contexts.length, 3); assert.equal(s.voices(), 1);
+  assert.equal(contexts.length, 2); assert.equal(s.voices(), 1);
 });
 
 test('scene without audio does not jump ahead while hidden', async () => {
@@ -176,4 +183,61 @@ test('first Play uses a context made in the tap, not the one that loaded the fil
   // Later taps reuse it.
   await s.press(); await s.press();
   assert.equal(contexts.length, 2); assert.equal(s.voices(), 1);
+});
+
+// A second context, like the diagnostic beep: does its clock move?
+async function beep() {
+  const c = new FakeContext(); await c.resume(); clock += 600;
+  const heard = c.currentTime > 0; await c.close(); contexts.pop(); return heard;
+}
+
+test('dead shared output device with no event: Play recovers it for the app and the beep', async () => {
+  const s = await setup();
+  await s.press(); s.run(1000);
+  device.broken = true;
+  assert.equal(await beep(), false);
+  const stuck = s.run(2000);
+  assert.equal(s.play.textContent, '▶ Play');
+  await s.press(); near(s.run(1000), stuck + 1);
+  assert.equal(s.play.textContent, '❚❚ Pause'); assert.equal(s.voices(), 1);
+  assert.equal(await beep(), true);
+});
+
+test('leaving the page releases the output device, so the beep works before any Play', async () => {
+  const s = await setup();
+  await s.press(); s.run(1000);
+  s.hide(); device.broken = true; clock += 60000; s.show();
+  assert.equal(await beep(), true);
+});
+
+test('a suspend() that never settles does not block Play', async () => {
+  const s = await setup();
+  await s.press(); const before = s.run(1000);
+  s.hide(); s.show();
+  const suspend = FakeContext.prototype.suspend;
+  FakeContext.prototype.suspend = () => new Promise(() => {});
+  try {
+    await s.press(); await new Promise((r) => setTimeout(r, 450));
+    near(s.run(500), before + 0.5); assert.equal(s.voices(), 1);
+  } finally { FakeContext.prototype.suspend = suspend; }
+});
+
+test('a context that stays dead after reconnecting is replaced on the following tap', async () => {
+  const s = await setup();
+  await s.press(); s.run(1000);
+  contexts.at(-1).dead = true;
+  Object.defineProperty(contexts.at(-1), 'currentTime', { get: () => 1 });
+  s.run(2000); await s.press(); s.run(2000);
+  assert.equal(s.play.textContent, '▶ Play'); assert.equal(contexts.length, 2);
+  await s.press(); s.run(1000);
+  assert.equal(s.play.textContent, '❚❚ Pause'); assert.equal(contexts.length, 3); assert.equal(s.voices(), 1);
+});
+
+test('Pause stops every source inside the tap, and Pause during a reconnect stays paused', async () => {
+  const s = await setup();
+  await s.press(); s.run(500);
+  s.play.onclick(); assert.equal(s.voices(), 0);
+  await s.press(); s.hide(); s.show();
+  s.play.onclick(); s.play.onclick(); await settle(); await settle();
+  assert.equal(s.play.textContent, '▶ Play'); assert.equal(s.voices(), 0);
 });

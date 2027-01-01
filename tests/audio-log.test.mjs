@@ -12,7 +12,8 @@ Object.defineProperty(globalThis, 'navigator', { value: { audioSession: { set ty
 let live = 0;
 class Fake {
   state = 'running'; currentTime = 0;
-  async resume() {}
+  async resume() { this.state = 'running'; }
+  async suspend() { this.state = 'suspended'; }
   async close() { this.state = 'closed'; }
   createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
   createBuffer() { return {}; }
