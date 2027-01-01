@@ -1,5 +1,6 @@
 // Web Audio playback for every clip in a scene, with the clock the timeline follows.
 export { audioEnd } from './audio-model.js';
+import { audioLog } from './audio-log.js';
 
 export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
   let ctx = null, voices = [], position = null, anchor = null, token = 0;
@@ -11,6 +12,19 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
   let fromTap = false;
   const decoding = new Set();
 
+  const describe = () => (ctx ? `${ctx.state} clock ${(ctx.currentTime || 0).toFixed(2)}s` : 'no context');
+  // After another app has had the audio, ask iOS for the session again instead of
+  // assigning the value it already holds.
+  let interrupted = false;
+  function renewSession() {
+    try {
+      if (!navigator.audioSession) return;
+      navigator.audioSession.type = 'auto';
+      navigator.audioSession.type = 'playback';
+      audioLog('audio session renewed');
+    } catch { /* unsupported */ }
+  }
+
   function context() {
     if (ctx && ctx.state !== 'closed') return ctx;
     // Without this, the iPhone silent switch mutes Web Audio.
@@ -21,6 +35,7 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     const made = ctx;
     made.onstatechange = () => {
       if (made !== ctx) return;
+      audioLog(`statechange: ${describe()}`);
       if (made.state === 'interrupted') stale = true;
       if (anchor && made.state !== 'running') { stale = true; stop(); onInterrupt(); }
       // Safari can start the context while the resume() promise never settles: schedule from here too.
@@ -79,6 +94,9 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     if (!position || ctx.state !== 'running' || !playable()) return;
     const audio = state(), at = position(), now = ctx.currentTime;
     anchor = { ctx: now, t: at };
+    const scheduled = ctx;
+    // One second later: did the clock really move?
+    setTimeout(() => { if (scheduled === ctx && anchor) audioLog(`after 1s: ${describe()}, started at ${now.toFixed(2)}s`); }, 1000);
     for (const clip of audio.clips) {
       const buffer = buffers.get(clip.assetId);
       if (!buffer) continue;
@@ -93,6 +111,7 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
       source.start(now + Math.max(0, -into), offset + skip, length - skip);
       voices.push({ id: clip.id, source, gain });
     }
+    audioLog(`scheduled ${voices.length} source(s) at ${at.toFixed(2)}s, ${describe()}`);
   }
   // getTime returns the timeline position in seconds at the moment audio can start.
   async function play(getTime) {
@@ -109,8 +128,11 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
   }
 
   // Going to the background: silence everything and distrust the current context.
-  const interrupt = () => { stop(); if (ctx) stale = true; };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); });
+  const interrupt = () => { audioLog(`leaving: ${describe()}`); stop(); if (ctx) { stale = true; interrupted = true; } };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) interrupt();
+    else audioLog(`returned: ${describe()}, ${buffers.size} decoded file(s) in memory`);
+  });
   addEventListener('pagehide', interrupt);
 
   return {
@@ -120,7 +142,10 @@ export function createAudioEngine({ state, buffers, onInterrupt, onBlocked }) {
     unlock() {
       if (!state()?.clips?.length) return;
       // Decoded buffers are not tied to a context, so they carry over to the new one.
+      audioLog(`play tap: ${describe()}${stale ? ' (stale)' : ''}`);
+      if (ctx?.state === 'interrupted') interrupted = true;
       if (ctx && (stale || !fromTap || ctx.state === 'interrupted')) discard();
+      if (interrupted) { interrupted = false; renewSession(); }
       const c = context();
       fromTap = true;
       if (c.state !== 'running') c.resume().catch(() => {});

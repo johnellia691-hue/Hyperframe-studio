@@ -10,7 +10,15 @@ button.style.cssText = 'width:100%;min-height:48px;font-size:16px';
 const out = document.createElement('pre');
 out.setAttribute('role', 'status');
 out.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:8px 0 0';
-box.append(button, out);
+const history = document.createElement('button');
+history.type = 'button';
+history.textContent = 'Show audio log';
+history.style.cssText = button.style.cssText;
+history.onclick = async () => {
+  const { readAudioLog } = await import('./audio-log.js');
+  out.textContent = readAudioLog().slice(-25).join('\n') || 'The log is empty.';
+};
+box.append(button, history, out);
 document.getElementById('status').before(box);
 
 const describe = (e) => `${e?.name || 'Error'}: ${e?.message || e}`;
