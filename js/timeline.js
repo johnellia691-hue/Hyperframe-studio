@@ -15,7 +15,7 @@ export function sample(keys, t) {
 }
 
 export function createTimeline({ host, view, camera, controls, items, label, save }) {
-  let d, T = 0, zoom = 50, track = 'cam', key = null, clip = null, playing = false, origin = 0, active = false, frame = null;
+  let d, T = 0, zoom = 50, track = 'cam', key = null, clip = null, playing = false, origin = 0, active = false, frame = null, fixed = null;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const css = el('style', { textContent: '#tl{padding:4px 8px;touch-action:manipulation}#tl .row{padding:2px 0;flex-wrap:wrap}#tl .row>*{flex:1 0 56px}#tlscroll{overflow-x:auto;border:1px solid #50566e}.lane{position:relative;height:34px;border-top:1px solid #333a50}.lane.on{background:#252b45}.lane>b{position:sticky;left:4px;font-size:11px;pointer-events:none}.lane>i{position:absolute;top:8px;width:18px;height:18px;margin-left:-9px;transform:rotate(45deg) scale(.8);background:#ffd23f}.lane>i.sel{background:#fff;outline:2px solid #f55}.lane>s{position:absolute;top:14px;height:16px;background:#3a7;font-size:10px;overflow:hidden;white-space:nowrap;text-decoration:none}#ruler{height:30px;touch-action:none;background:repeating-linear-gradient(90deg,#889 0 1px,transparent 1px var(--s))}#ruler span{position:absolute;font-size:10px;top:12px}#head{position:absolute;z-index:5;top:0;bottom:0;width:2px;background:#f55;pointer-events:none}#cap{position:fixed;left:8%;right:8%;text-align:center;background:#000b;color:#fff;padding:6px;border-radius:6px;pointer-events:none}' });
   const time = el('output'), ruler = el('div', { id: 'ruler' }), lanes = el('div'), head = el('div', { id: 'head' });
@@ -171,8 +171,17 @@ export function createTimeline({ host, view, camera, controls, items, label, sav
       if (data && unnamed) save(structuredClone(d));
     },
     draw,
+    // Export clock: pose the scene at exactly t, with no frame snapping, audio or wall clock.
+    exportAt(t) { fixed = t; T = t; apply(); },
+    snapshot: () => ({ T, active, playing }),
+    restore(was) {
+      fixed = null; T = was.T;
+      if (was.active) apply();
+      else { active = false; cap.hidden = true; for (const i of items()) delete i.tlPose; time.value = '0.00s · f0'; head.style.left = T * zoom + 'px'; }
+    },
     // Returns the timeline time for posing, or null when the scene has not used the timeline.
     tick(now) {
+      if (fixed !== null) return fixed;
       if (playing) {
         // While audio is sounding, its clock leads and the picture follows.
         const heard = audio.time();

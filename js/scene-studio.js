@@ -6,6 +6,7 @@ import { WORLDS } from './worlds.js';
 import { makeWorld, makeAsset, release } from './details.js';
 import { createManager, dress } from './locations.js';
 import { createTimeline } from './timeline.js';
+import { createDeterministic } from './deterministic.js';
 
 const $ = (id) => document.getElementById(id);
 const projectId = new URLSearchParams(location.search).get('id');
@@ -340,7 +341,7 @@ async function start() {
   else await open(project.scenes.some((s) => s.id === project.settings.lastScene) ? project.settings.lastScene : project.scenes[0].id);
   if (!type()) $('saved').textContent = 'Choose a world type to begin.';
 
-  renderer.setAnimationLoop((now) => {
+  const loop = (now) => {
     const t = timeline.tick(now) ?? now / 1000;
     for (const i of items) {
       const a = i.avatar;
@@ -372,6 +373,15 @@ async function start() {
     window.drawCalls = renderer.info.render.calls;
     window.geometries = renderer.info.memory.geometries;
     window.appReady = true;
+  };
+  renderer.setAnimationLoop(loop);
+  // Frame-exact rendering for export; nothing in the page calls it yet.
+  window.hyperframe = createDeterministic({
+    renderer, scene, camera, controls, loop, timeline,
+    world: () => world,
+    items: () => items,
+    events: () => sceneData().timeline?.vfx,
+    hideSelection: () => { const kept = selected; selected = null; return () => { selected = kept; }; },
   });
 }
 
