@@ -85,7 +85,7 @@ async function start() {
   const type = () => project.settings.worldType;
   const worldKey = () => (type() === 'custom' ? 'custom:' + (project.settings.worldPrompt || '').trim() : type());
   const sceneData = () => project.settings.sceneData[sceneId] || {};
-  const plain = (i) => ({ id: i.id, kind: i.kind, ref: i.ref, pose: i.pose, face: i.face, auto: i.auto, x: i.node.position.x, z: i.node.position.z, r: i.node.rotation.y, s: i.node.scale.x });
+  const plain = (i) => ({ id: i.id, kind: i.kind, ref: i.ref, pose: i.pose, face: i.face, auto: i.auto, x: i.node.position.x, z: i.node.position.z, r: i.node.rotation.y, s: i.node.scale.x, faceCam: i.faceCam || undefined });
   const report = (e) => { $('saved').textContent = 'Not saved: ' + e.message; };
   const persist = () => commit((p) => {
     (p.settings.sceneData[sceneId] ||= {}).items = items.map(plain);
@@ -147,7 +147,7 @@ async function start() {
     node.rotation.y = num(d.r, 0);
     node.scale.setScalar(num(d.s, 1));
     scene.add(node);
-    const item = { id: d.id || uid(), kind: d.kind, ref: d.ref, pose: d.pose || 'idle', face: d.face || 'default', auto: d.auto === true, node, avatar };
+    const item = { id: d.id || uid(), kind: d.kind, ref: d.ref, pose: d.pose || 'idle', face: d.face || 'default', auto: d.auto === true, faceCam: d.faceCam === true, node, avatar };
     items.push(item);
     return item;
   }
@@ -158,6 +158,12 @@ async function start() {
     items.splice(items.indexOf(i), 1);
   }
   const label = (i) => (i.kind === 'char' ? project.characters.find((c) => c.id === i.ref)?.name : i.ref);
+
+  const faceRow = document.createElement('label');
+  faceRow.className = 'row';
+  faceRow.style.minHeight = '44px';
+  faceRow.innerHTML = '<input id="facecam" type="checkbox" style="flex:0 0 24px;height:24px" disabled> Face Camera';
+  $('pose').parentElement.after(faceRow);
 
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.05, 32), new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false }));
   marker.rotation.x = -Math.PI / 2;
@@ -170,6 +176,8 @@ async function start() {
     $('pose').disabled = $('face').disabled = item?.kind !== 'char';
     $('pose').value = item?.pose || 'idle';
     $('face').value = item?.face || 'default';
+    $('facecam').disabled = item?.kind !== 'char';
+    $('facecam').checked = !!item?.faceCam;
     timeline.draw();
   }
 
@@ -259,6 +267,13 @@ async function start() {
     const data = { ...plain(selected), face: e.target.value };
     despawn(selected);
     select(spawn(data));
+    persist();
+  };
+  $('facecam').onchange = (e) => {
+    if (!selected) return;
+    // Ease from the direction shown now; exports skip the easing.
+    selected.turn = { from: selected.faceCam ? selected.shown : selected.node.rotation.y, start: performance.now() };
+    selected.faceCam = e.target.checked;
     persist();
   };
   for (const name of Object.keys(VIEWS)) $(name).onclick = () => view(name);
@@ -369,20 +384,37 @@ async function start() {
       sun.target.position.set(controls.target.x, 0, controls.target.z);
       sun.position.set(controls.target.x + 8, 16, controls.target.z + 10);
     }
+    // Face Camera turns a character only while drawing; its own rotation is put straight back,
+    // so keyframes, saving and "disable" all see the original direction.
+    const turned = [];
+    for (const i of items) {
+      if (!i.faceCam && !i.turn) continue;
+      const own = i.node.rotation.y;
+      let yaw = i.faceCam ? Math.atan2(camera.position.x - i.node.position.x, camera.position.z - i.node.position.z) : own;
+      if (i.turn && !exporter.active) {
+        const k = Math.min(1, (performance.now() - i.turn.start) / 350), from = i.turn.from ?? own;
+        yaw = from + Math.atan2(Math.sin(yaw - from), Math.cos(yaw - from)) * k * k * (3 - 2 * k);
+        if (k === 1) delete i.turn;
+      }
+      turned.push([i.node, own]);
+      i.node.rotation.y = i.shown = yaw;
+    }
     renderer.render(scene, camera);
+    for (const [node, own] of turned) node.rotation.y = own;
     window.drawCalls = renderer.info.render.calls;
     window.geometries = renderer.info.memory.geometries;
     window.appReady = true;
   };
   renderer.setAnimationLoop(loop);
   // Frame-exact rendering for export; nothing in the page calls it yet.
-  window.hyperframe = createDeterministic({
+  const exporter = window.hyperframe = createDeterministic({
     renderer, scene, camera, controls, loop, timeline,
     world: () => world,
     items: () => items,
     events: () => sceneData().timeline?.vfx,
     hideSelection: () => { const kept = selected; selected = null; return () => { selected = kept; }; },
   });
+  window.stage = { items: () => items, camera }; // read by the browser tests
 }
 
 start().catch((e) => showError(e.message + '.'));
