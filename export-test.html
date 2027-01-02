@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MP4 export test | Hyperframe Studio</title>
+<!-- Stage 0 proof. Uses no studio code and reads or writes no saved data. -->
+<script type="importmap">
+{"imports":{"mediabunny":"https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs"},
+"integrity":{"https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs":"sha384-Beo3SiGBDl8fGofUYw5nV0txFpcr11jjfjtbG4ksUxkJfCNUCI1VfX7uirqYnvAt"}}
+</script>
+<style>
+:root{color-scheme:dark}
+body{margin:0 auto;max-width:640px;background:#10141c;color:#e8edf5;font:16px/1.45 system-ui;padding:16px 16px calc(env(safe-area-inset-bottom) + 24px)}
+h1{font-size:22px}
+button,a.btn{display:block;box-sizing:border-box;width:100%;min-height:52px;margin:10px 0;border:0;border-radius:8px;background:#ffd23f;color:#111;font:600 17px/52px system-ui;text-align:center;text-decoration:none}
+button:disabled{opacity:.5}
+[hidden]{display:none!important}
+progress{width:100%;height:14px}
+canvas,video{width:100%;border-radius:8px;background:#000}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:#1a2030;padding:10px;border-radius:8px}
+#status{font-weight:600}
+</style>
+</head>
+<body>
+<h1>MP4 export test (Stage 0)</h1>
+<p>Makes a 5-second 1280×720 video on this device: four white flashes, each with a beep. Keep this page open while it runs.</p>
+<button id="run">Make test MP4</button>
+<progress id="bar" max="150" value="0" aria-label="Video frames encoded"></progress>
+<p id="status" role="status">Ready.</p>
+<canvas id="frame" width="1280" height="720" aria-label="Test pattern"></canvas>
+<video id="player" controls playsinline hidden></video>
+<button id="share" hidden>Save or share MP4</button>
+<a id="download" class="btn" hidden>Download MP4</a>
+<pre id="log"></pre>
+<button id="copy">Copy report</button>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const FPS = 30, FRAMES = 150, SECONDS = 5, RATE = 48000, BEEPS = [1, 2, 3, 4];
+const NAME = 'hyperframe-stage0-test.mp4';
+const SETTINGS = [
+  { fullCodecString: 'avc1.4d001f', latencyMode: 'quality' },
+  { fullCodecString: 'avc1.4d001f', latencyMode: 'realtime' },
+  { fullCodecString: 'avc1.42c01f', latencyMode: 'realtime' },
+];
+const canvas = $('frame'), g = canvas.getContext('2d');
+let file = null, url = '', left = false;
+
+const log = (text) => { $('log').textContent += text + '\n'; };
+const status = (text) => { $('status').textContent = text; };
+document.addEventListener('visibilitychange', () => { if (document.hidden) left = true; });
+const checkStayed = () => { if (left) throw new Error('You left the page or locked the phone. Stay here and tap the button again.'); };
+const within = (promise, ms, what) => {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} gave no response for ${ms / 1000}s`)), ms); })]).finally(() => clearTimeout(timer));
+};
+
+function draw(n) {
+  const flash = BEEPS.some((s) => n >= s * FPS && n < s * FPS + 3);
+  g.fillStyle = flash ? '#fff' : '#101826';
+  g.fillRect(0, 0, 1280, 720);
+  ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'].forEach((c, i) => { g.fillStyle = c; g.fillRect(i * 1280 / 7, 0, 1280 / 7 + 1, 140); });
+  g.fillStyle = flash ? '#000' : '#fff';
+  g.textAlign = 'center';
+  g.font = 'bold 120px system-ui';
+  g.fillText(`${(n / FPS).toFixed(2)} s`, 640, 360);
+  g.font = '56px system-ui';
+  g.fillText(flash ? 'FLASH + BEEP' : `frame ${n + 1} of ${FRAMES}`, 640, 470);
+  g.fillRect(n * (1240 / (FRAMES - 1)), 580, 40, 80);
+}
+
+async function beeps() {
+  const ctx = new OfflineAudioContext(2, SECONDS * RATE, RATE);
+  for (const at of BEEPS) {
+    const tone = ctx.createOscillator(), gain = ctx.createGain();
+    tone.frequency.value = 1000;
+    gain.gain.value = 0.5;
+    tone.connect(gain).connect(ctx.destination);
+    tone.start(at);
+    tone.stop(at + 0.1);
+  }
+  return ctx.startRendering();
+}
+
+// One full encode with one H.264 setting. Rejects if the encoder stalls or drops frames.
+async function encode(mb, setting, audio) {
+  const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new mb.BufferTarget() });
+  let packets = 0;
+  try {
+    const video = new mb.CanvasSource(canvas, { codec: 'avc', bitrate: 5e6, keyFrameInterval: 2, ...setting, onEncodedPacket: () => { $('bar').value = ++packets; } });
+    const sound = new mb.AudioBufferSource({ codec: 'aac', bitrate: 128e3 });
+    output.addVideoTrack(video, { frameRate: FPS });
+    output.addAudioTrack(sound);
+    await within(output.start(), 8000, 'Starting the file');
+    status('Encoding audio…');
+    await within(sound.add(audio), 15000, 'AAC audio encoder');
+    sound.close();
+    for (let n = 0; n < FRAMES; n++) {
+      checkStayed();
+      draw(n);
+      status(`Encoding video: frame ${n + 1} of ${FRAMES}`);
+      await within(video.add(n / FPS, 1 / FPS), 8000, 'H.264 video encoder');
+    }
+    video.close();
+    status('Writing the MP4…');
+    await within(output.finalize(), 20000, 'Finishing the file');
+    if (packets !== FRAMES) throw new Error(`the video encoder returned ${packets} of ${FRAMES} frames`);
+    return output.target.buffer;
+  } catch (error) {
+    output.cancel().catch(() => {});
+    throw error;
+  }
+}
+
+// Reads the finished file back: codecs, size, frames, duration and where the beeps landed.
+async function inspect(mb, buffer) {
+  const input = new mb.Input({ formats: mb.ALL_FORMATS, source: new mb.BlobSource(new Blob([buffer])) });
+  const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
+  if (!video || !audio) throw new Error(`The MP4 has no ${video ? 'audio' : 'video'} track.`);
+  const codecs = [await video.getCodec(), await audio.getCodec()];
+  const size = `${await video.getDisplayWidth()}×${await video.getDisplayHeight()}`;
+  const frames = (await video.computePacketStats()).packetCount;
+  const length = await video.computeDuration(), audioLength = await audio.computeDuration();
+  log(`File check: ${codecs.join(' + ')}, ${size}, ${frames} frames, video ${length.toFixed(3)}s, audio ${audioLength.toFixed(3)}s, ${(buffer.byteLength / 1e6).toFixed(2)} MB`);
+  if (codecs[0] !== 'avc' || codecs[1] !== 'aac' || size !== '1280×720' || frames !== FRAMES || Math.abs(length - SECONDS) > 0.05 || Math.abs(audioLength - SECONDS) > 0.1) throw new Error('The MP4 does not match what was asked for (see File check).');
+
+  let decoded;
+  try { decoded = await within(new OfflineAudioContext(2, 1, RATE).decodeAudioData(buffer.slice(0)), 10000, 'Audio decoder'); }
+  catch (e) { return log(`Beep check: could not decode here (${e.message}). Listen to the video.`); }
+  const data = decoded.getChannelData(0), onsets = [];
+  for (let i = 0; i < data.length; i++) {
+    if (Math.abs(data[i]) > 0.1) { onsets.push(i / decoded.sampleRate); i += decoded.sampleRate / 2; }
+  }
+  if (onsets.length !== BEEPS.length) throw new Error(`Found ${onsets.length} of ${BEEPS.length} beeps in the file's audio. It may be silent.`);
+  log(`Beep check: ${onsets.map((t, i) => `${Math.round((t - BEEPS[i]) * 1000)} ms`).join(', ')} from the flashes`);
+}
+
+async function run() {
+  $('run').disabled = true;
+  for (const id of ['player', 'share', 'download']) $(id).hidden = true;
+  $('log').textContent = '';
+  $('bar').value = 0;
+  left = false;
+  file = null;
+  const started = performance.now();
+  try {
+    log(`Browser: Safari/WebKit version ${navigator.userAgent.match(/Version\/([\d.]+)/)?.[1] || 'unknown'}`);
+    log(navigator.userAgent);
+    for (const name of ['VideoEncoder', 'AudioEncoder', 'VideoFrame', 'AudioData', 'OfflineAudioContext']) {
+      if (!window[name]) throw new Error(`This browser has no ${name}. On iPhone, update to iOS 26 or later.`);
+    }
+    status('Loading Mediabunny…');
+    let mb;
+    try { mb = await within(import('mediabunny'), 20000, 'Loading Mediabunny'); }
+    catch (e) { throw new Error(`Could not load Mediabunny. Check your connection and reload. ${e.message}`); }
+    if (!(await mb.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: RATE }))) throw new Error('This browser cannot encode AAC audio.');
+    status('Making the beeps…');
+    const audio = await within(beeps(), 10000, 'Audio renderer');
+    let buffer;
+    for (const setting of SETTINGS) {
+      const label = `H.264 ${setting.fullCodecString} ${setting.latencyMode}`;
+      checkStayed();
+      try { buffer = await encode(mb, setting, audio); log(`${label}: OK`); break; }
+      catch (e) { log(`${label}: failed, ${e.message}`); checkStayed(); }
+    }
+    if (!buffer) throw new Error('No H.264 setting produced a complete file. Tap Copy report and send it to me.');
+    status('Checking the file…');
+    await within(inspect(mb, buffer), 30000, 'File check');
+    file = new File([buffer], NAME, { type: 'video/mp4' });
+    URL.revokeObjectURL(url);
+    url = URL.createObjectURL(file);
+    $('player').src = url;
+    $('download').href = url;
+    $('download').download = NAME;
+    const canShare = !!navigator.canShare?.({ files: [file] });
+    log(`Share sheet for MP4: ${canShare ? 'supported' : 'not supported, use Download'}`);
+    log(`Time taken: ${((performance.now() - started) / 1000).toFixed(1)}s`);
+    $('player').hidden = $('download').hidden = false;
+    $('share').hidden = !canShare;
+    status('MP4 ready. Play it below, then save it.');
+  } catch (error) {
+    status('Failed: ' + error.message);
+    log('FAILED: ' + error.message);
+  }
+  $('run').disabled = false;
+}
+
+$('run').onclick = run;
+// Called directly from the tap, as Safari requires for the share sheet.
+$('share').onclick = () => {
+  navigator.share({ files: [file] }).then(() => log('Share sheet: completed'), (e) => log(`Share sheet: ${e.name === 'AbortError' ? 'closed without saving' : e.message}`));
+};
+$('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).then(() => status('Report copied.'), () => status('Could not copy. Select the text instead.'));
+draw(0);
+</script>
+</body>
+</html>
