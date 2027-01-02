@@ -8,7 +8,8 @@ import { store } from './store.js';
 export { makeAsset, release };
 
 const STREETS = [8, -34, 44], AVENUES = [-30, 30], EDGE = 84;
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+let random = Math.random; // export swaps in a seeded generator
+const pick = (a) => a[Math.floor(random() * a.length)];
 const L = (outfit, shirt, extra = {}) => ({ outfit, shirt, weapon: 'none', ...extra });
 const LOOKS = {
   medieval: [L('tunic', '#7a5230'), L('armor', '#8a2f2f', { weapon: 'spear' }), L('coat', '#2f5d46'), L('armor', '#59636f', { weapon: 'sword' })],
@@ -53,14 +54,14 @@ function vehicle(parts) {
 // Road movement. Walkers use the pavement, vehicles the right-hand lane.
 function route(i) {
   const vertical = i % 3 === 2;
-  return { vertical, at: vertical ? pick(AVENUES) : STREETS[i % 2 ? 0 : i % 3], s: Math.random() * 60 - 30, dir: Math.random() < 0.5 ? 1 : -1 };
+  return { vertical, at: vertical ? pick(AVENUES) : STREETS[i % 2 ? 0 : i % 3], s: random() * 60 - 30, dir: random() < 0.5 ? 1 : -1 };
 }
 function advance(r, step) {
   const before = r.s;
   r.s += r.dir * step;
   for (const c of r.vertical ? STREETS : AVENUES) {
-    if ((before - c) * (r.s - c) < 0 && Math.random() < 0.3) {
-      Object.assign(r, { vertical: !r.vertical, s: r.at, at: c, dir: Math.random() < 0.5 ? 1 : -1 });
+    if ((before - c) * (r.s - c) < 0 && random() < 0.3) {
+      Object.assign(r, { vertical: !r.vertical, s: r.at, at: c, dir: random() < 0.5 ? 1 : -1 });
       return;
     }
   }
@@ -130,7 +131,7 @@ function panel() {
 function particles(snow) {
   const max = 800, pos = new Float32Array(max * (snow ? 3 : 6));
   for (let i = 0; i < max; i++) {
-    const p = [Math.random() * 50 - 25, Math.random() * 20, Math.random() * 50 - 25];
+    const p = [random() * 50 - 25, random() * 20, random() * 50 - 25];
     pos.set(snow ? p : [...p, p[0], p[1] + 0.6, p[2]], i * (snow ? 3 : 6));
   }
   const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -149,7 +150,8 @@ export function makeWorld(type, prompt) {
   const world = base(type, prompt);
   const read = type === 'custom' ? readPrompt(prompt).base : type;
   const id = LOOKS[read] ? read : 'village';
-  const people = previous, cars = [], flying = id === 'scifi' || id === 'fantasy', parked = id === 'horror';
+  let people = previous, cars = [];
+  const flying = id === 'scifi' || id === 'fantasy', parked = id === 'horror';
   const lights = [];
   world.group.traverse((o) => { if (o.isDirectionalLight || o.isHemisphereLight || o.isAmbientLight) lights.push([o, o.intensity]); });
   const rain = particles(false), snow = particles(true);
@@ -161,8 +163,8 @@ export function makeWorld(type, prompt) {
     while (people.length > env.people) { const p = people.pop(); world.group.remove(p.avatar.root); p.avatar.dispose(); }
     while (people.length < env.people) {
       const i = people.length;
-      const avatar = createAvatar(cleanLook({ ...LOOKS[id][i % LOOKS[id].length], hair: pick(HAIR), height: 0.9 + Math.random() * 0.15 }));
-      const p = { avatar, r: route(i), speed: 1.2 + Math.random() * 0.6 };
+      const avatar = createAvatar(cleanLook({ ...LOOKS[id][i % LOOKS[id].length], hair: pick(HAIR), height: 0.9 + random() * 0.15 }));
+      const p = { avatar, r: route(i), speed: 1.2 + random() * 0.6 };
       place(avatar.root, p.r, 3.2, 0, 0);
       world.group.add(avatar.root);
       people.push(p);
@@ -170,7 +172,7 @@ export function makeWorld(type, prompt) {
     while (cars.length > env.traffic) { const c = cars.pop(); world.group.remove(c.node); c.node.children.forEach((m) => m.geometry.dispose()); }
     while (cars.length < env.traffic) {
       const i = cars.length, list = TRAFFIC[id];
-      const c = { node: vehicle(list[i % list.length]), r: route(i), speed: 4 + Math.random() * 2, y: flying ? 6 + (i % 3) * 1.5 : 0 };
+      const c = { node: vehicle(list[i % list.length]), r: route(i), speed: 4 + random() * 2, y: flying ? 6 + (i % 3) * 1.5 : 0 };
       if (id === 'medieval' || id === 'village') c.speed = 2;
       place(c.node, c.r, parked ? 2.2 : 1.2, c.y, 0);
       world.group.add(c.node);
@@ -179,8 +181,60 @@ export function makeWorld(type, prompt) {
   }
   const blocked = (c) => cars.some((o) => o !== c && o.r.vertical === c.r.vertical && o.r.at === c.r.at && o.r.dir === c.r.dir && (o.r.s - c.r.s) * c.r.dir > 0 && (o.r.s - c.r.s) * c.r.dir < 7);
 
+  function mood() {
+    const w = env.weather, [, sun, ambient, tint] = TIMES[env.time] || TIMES.day;
+    const gloom = w === 'clear' || w === 'snow' ? 0 : (w === 'storm' ? 0.8 : 0.5) * env.strength;
+    const goal = (light, full) => full * (light.isDirectionalLight ? sun * (1 - gloom * 0.6) : ambient);
+    const wanted = (tint ? new THREE.Color(tint) : sky.clone()).lerp(grey, env.time === 'night' ? gloom * 0.3 : gloom);
+    return { goal, wanted };
+  }
+
+  // Export gets its own NPCs, traffic and weather. Returns a function that puts the preview's back.
+  function beginExport(generator) {
+    const saved = {
+      people, cars, last, frozen, flash, applied, colour: colour.clone(), lights: lights.map(([l]) => l.intensity),
+      drops: [rain, snow].map((m) => [m.geometry.attributes.position.array.slice(), m.position.clone(), m.geometry.drawRange.count]),
+    };
+    people.forEach((p) => world.group.remove(p.avatar.root));
+    cars.forEach((c) => world.group.remove(c.node));
+    random = generator;
+    people = [];
+    cars = [];
+    applied = -1;
+    last = frozen = flash = 0;
+    for (const m of [rain, snow]) {
+      const fresh = particles(m === snow), at = m.geometry.attributes.position;
+      at.array.set(fresh.geometry.attributes.position.array);
+      at.needsUpdate = true;
+      fresh.geometry.dispose();
+      m.position.set(0, 0, 0);
+    }
+    const { goal, wanted } = mood();
+    for (const [light, full] of lights) light.intensity = goal(light, full);
+    colour.copy(wanted);
+
+    return () => {
+      people.forEach((p) => { world.group.remove(p.avatar.root); p.avatar.dispose(); });
+      cars.forEach((c) => { world.group.remove(c.node); c.node.children.forEach((m) => m.geometry.dispose()); });
+      random = Math.random;
+      ({ people, cars, last, frozen, flash, applied } = saved);
+      people.forEach((p) => world.group.add(p.avatar.root));
+      cars.forEach((c) => world.group.add(c.node));
+      colour.copy(saved.colour);
+      lights.forEach(([light], n) => { light.intensity = saved.lights[n]; });
+      [rain, snow].forEach((m, n) => {
+        const [array, position, count] = saved.drops[n];
+        m.geometry.attributes.position.array.set(array);
+        m.geometry.attributes.position.needsUpdate = true;
+        m.position.copy(position);
+        m.geometry.setDrawRange(0, count);
+      });
+    };
+  }
+
   return {
     ...world,
+    beginExport,
     update(t) {
       panel();
       const wanted = sceneKey().join('|');
@@ -225,19 +279,16 @@ export function makeWorld(type, prompt) {
         if (camera) falling.position.set(camera.x, 0, camera.z);
       }
 
-      const [, sun, ambient, tint] = TIMES[env.time] || TIMES.day;
-      const gloom = w === 'clear' || w === 'snow' ? 0 : (w === 'storm' ? 0.8 : 0.5) * k;
+      const { goal, wanted: sunlit } = mood();
       const blend = Math.min(1, dt * 2);
-      flash = w === 'storm' && Math.random() < dt * 0.15 * k ? 1 : Math.max(0, flash - dt * 5);
+      flash = w === 'storm' && random() < dt * 0.15 * k ? 1 : Math.max(0, flash - dt * 5);
       for (const [light, full] of lights) {
-        const goal = full * (light.isDirectionalLight ? sun * (1 - gloom * 0.6) : ambient);
-        light.intensity = THREE.MathUtils.lerp(light.intensity, goal, blend) + (light.isHemisphereLight ? flash : 0);
+        light.intensity = THREE.MathUtils.lerp(light.intensity, goal(light, full), blend) + (light.isHemisphereLight ? flash : 0);
       }
       const scene = world.group.parent;
       if (!scene?.fog) return;
       target.set(0, 0, 0);
-      const wantedSky = tint ? new THREE.Color(tint) : sky.clone();
-      colour.lerp(wantedSky.lerp(grey, env.time === 'night' ? gloom * 0.3 : gloom), blend);
+      colour.lerp(sunlit, blend);
       scene.background.copy(colour);
       scene.fog.color.copy(colour);
       if (w === 'fog') { scene.fog.near *= 1 - 0.8 * k; scene.fog.far *= 1 - 0.55 * k; }

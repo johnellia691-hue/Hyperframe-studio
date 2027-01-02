@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Frame test | Hyperframe Studio</title>
+<!-- Stage 1 test page: opens the Scene Builder in a frame and calls its renderer. No export. -->
+<style>
+:root{color-scheme:dark}
+body{margin:0 auto;max-width:640px;background:#10141c;color:#e8edf5;font:16px/1.45 system-ui;padding:16px 16px calc(env(safe-area-inset-bottom) + 24px)}
+h1{font-size:22px}
+select,button{width:100%;min-height:48px;margin:6px 0;font:600 16px system-ui}
+img{width:100%;border-radius:6px}
+pre{white-space:pre-wrap;background:#1a2030;padding:10px;border-radius:8px;font-size:13px}
+iframe{width:100%;height:640px;border:1px solid #50566e}
+</style>
+</head>
+<body>
+<h1>Frame test (Stage 1)</h1>
+<p>Pick a story with a scene, wait for it to appear below, then tap Run. Keep this page open.</p>
+<select id="story" aria-label="Story"></select>
+<button id="run" disabled>Run frame test</button>
+<p id="progress" role="status"></p>
+<pre id="log">Loading…</pre>
+<button id="copy">Copy report</button>
+<div id="shots"></div>
+<!-- Touches are off so the scene cannot be edited from this page. -->
+<iframe id="studio" title="Scene Builder" tabindex="-1" style="pointer-events:none"></iframe>
+<script type="module">
+import { store } from './js/store.js';
+
+const $ = (id) => document.getElementById(id);
+const TIMES = [1, 2.5, 4];
+const log = (text) => { $('log').textContent += '\n' + text; };
+
+async function open(id) {
+  $('run').disabled = true;
+  $('log').textContent = 'Opening the scene…';
+  $('studio').src = 'scene.html?id=' + encodeURIComponent(id);
+  for (let i = 0; i < 300; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    const w = $('studio').contentWindow;
+    if (w.appReady && w.hyperframe && w.location.search.includes(encodeURIComponent(id))) {
+      $('run').disabled = false;
+      $('log').textContent = 'Scene ready. Tap Run frame test.';
+      return;
+    }
+  }
+  $('log').textContent = 'The scene did not open within 60 seconds.';
+}
+
+// One whole pass from frame 0, pausing every few frames so the page can show progress.
+async function pass(studio, name) {
+  const view = studio.document.getElementById('view'), session = studio.hyperframe.begin({ width: 640, height: 360 });
+  const shots = [];
+  let drawing = 0;
+  try {
+    for (let n = 0; n <= TIMES[TIMES.length - 1] * 30; n++) {
+      const from = performance.now();
+      session.renderFrame(n);
+      drawing += performance.now() - from;
+      if (TIMES.includes(n / 30)) shots.push(view.toDataURL());
+      if (n % 5 === 0) {
+        $('progress').textContent = `${name}: ${n / 30 | 0}s of ${TIMES[TIMES.length - 1]}s rendered`;
+        await new Promise((r) => setTimeout(r));
+      }
+    }
+    // Jump back without stepping: the renderer has to rebuild this time from zero.
+    session.renderAt(TIMES[0]);
+    return { shots, jump: view.toDataURL(), speed: drawing / (TIMES[TIMES.length - 1] * 30 + 1) };
+  } finally {
+    session.end();
+  }
+}
+
+async function run() {
+  const studio = $('studio').contentWindow;
+  $('log').textContent = navigator.userAgent;
+  $('shots').replaceChildren();
+  $('run').disabled = $('story').disabled = true;
+  try {
+    const first = await pass(studio, 'Pass 1 of 2');
+    const second = await pass(studio, 'Pass 2 of 2');
+    TIMES.forEach((t, n) => {
+      log(`${t}s: ${first.shots[n] === second.shots[n] ? 'SAME' : 'DIFFERENT'} in both passes`);
+      for (const [label, src] of [['pass 1', first.shots[n]], ['pass 2', second.shots[n]]]) {
+        const figure = document.createElement('figure'), img = new Image();
+        img.src = src;
+        figure.style.margin = '8px 0';
+        figure.append(img, `${t}s, ${label}`);
+        $('shots').append(figure);
+      }
+    });
+    log(`Jump back to ${TIMES[0]}s: ${first.jump === first.shots[0] ? 'SAME' : 'DIFFERENT'} as stepping there`);
+    log(`Speed: ${first.speed.toFixed(1)} ms per 640×360 frame (drawing only, no encoding)`);
+    const [x, y, z] = first.shots;
+    log(x !== y && y !== z ? 'The three times look different, as expected.' : 'Some different times gave the same picture. Does the scene move?');
+  } catch (error) {
+    log('FAILED: ' + error.message);
+  }
+  $('progress').textContent = '';
+  $('run').disabled = $('story').disabled = false;
+  log('Finished. The scene below should look as it did before.');
+}
+
+$('run').onclick = run;
+$('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).catch(() => log('Could not copy. Select the text instead.'));
+$('story').onchange = (e) => open(e.target.value);
+
+const stories = (await store.load()).projects.filter((p) => !p.builtIn);
+$('story').replaceChildren(...stories.map((p) => new Option(p.title, p.id)));
+if (stories.length) open(stories[0].id);
+else $('log').textContent = 'No stories with a scene builder yet. Create one in the studio first.';
+</script>
+</body>
+</html>
